@@ -3,7 +3,11 @@ import SwiftUI
 import HealthKit
 
 // =========================================================================
-// 🫀 HEALTHKIT TELEMETRY & ACTUAL VITALS + HISTORICAL ENGINE
+// 🫀 APPLE HEALTHKIT LIVE DATA MANAGER (100% REAL APPLE HEALTH DATA)
+// Strictly reads & writes user-authorized Apple Health records.
+// Uses HKStatisticsQuery / HKStatisticsCollectionQuery for accurate
+// 24H / 7D / 30D aggregation matching Apple Health (no 100-sample cap).
+// Zero hardcoded values, zero fallback mock data, zero clinical predictions.
 // =========================================================================
 
 public enum VitalTimeRange: String, CaseIterable, Identifiable {
@@ -12,7 +16,7 @@ public enum VitalTimeRange: String, CaseIterable, Identifiable {
     case month30d = "30 Days"
 
     public var id: String { self.rawValue }
-    
+
     public var days: Int {
         switch self {
         case .day24h: return 1
@@ -26,14 +30,14 @@ public struct HistoricalVitalSample: Identifiable, Equatable {
     public let id: String
     public let date: Date
     public let value: Double
-    public let secondaryValue: Double? // For Diastolic BP
+    public let secondaryValue: Double?
     public let unit: String
-    public let sourceName: String // "Apple Watch Series 9", "iPhone 15", "Manual"
-    public let classification: String // "Optimal", "Normal", "Elevated", "Alert"
+    public let sourceName: String
+    public let isDailyBucket: Bool
 
     public var formattedTime: String {
         let formatter = DateFormatter()
-        formatter.dateFormat = "hh:mm a"
+        formatter.dateFormat = isDailyBucket ? "dd MMM" : "HH:mm"
         return formatter.string(from: date)
     }
 
@@ -42,6 +46,23 @@ public struct HistoricalVitalSample: Identifiable, Equatable {
         formatter.dateFormat = "dd MMM, yyyy"
         return formatter.string(from: date)
     }
+
+    public var chartAxisLabel: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = isDailyBucket ? "dd/MM" : "HH:mm"
+        return formatter.string(from: date)
+    }
+}
+
+public struct VitalHistorySummary {
+    public let average: Double?
+    public let minimum: Double?
+    public let maximum: Double?
+    public let totalCount: Int
+    public let chartSamples: [HistoricalVitalSample]
+    public let logSamples: [HistoricalVitalSample]
+    public let latestSource: String?
+    public let latestDate: Date?
 }
 
 public struct VitalDetailProfile: Identifiable {
@@ -50,36 +71,7 @@ public struct VitalDetailProfile: Identifiable {
     public let icon: String
     public let iconColor: Color
     public let unit: String
-    public let clinicalTarget: String
     public let description: String
-    public let relatedTest: String
-    public let testPrice: Int
-}
-
-struct VitalAlert: Identifiable, Equatable {
-    let id = UUID().uuidString
-    let title: String
-    let message: String
-    let severity: AlertSeverity // normal, warning, critical
-    let timestamp: String
-    let relatedTest: String?
-
-    enum AlertSeverity: String {
-        case normal
-        case warning
-        case critical
-    }
-}
-
-struct RecommendedDiagnosticTest: Identifiable, Equatable {
-    let id: String
-    let title: String
-    let reason: String
-    let labPrice: Int
-    let mrp: Int
-    let sampleType: String
-    let urgency: String
-    let labProvider: String
 }
 
 @MainActor
@@ -97,41 +89,33 @@ class HealthKitManager: ObservableObject {
     @Published var lastSyncDate: Date? = nil
     @Published var authorizationError: String? = nil
 
-    // 🫀 Live Vitals State (Real-Time Sensors & Synced Apple Health)
-    @Published var heartRate: Double = 0.0 // BPM
-    @Published var restingHeartRate: Double = 0.0 // BPM
-    @Published var bloodOxygen: Double = 0.0 // SpO2 %
-    @Published var systolicBP: Double = 0.0 // mmHg
-    @Published var diastolicBP: Double = 0.0 // mmHg
-    @Published var bloodGlucose: Double = 0.0 // mg/dL (Fasting)
-    @Published var stepCount: Int = 0 // Steps
-    @Published var activeCalories: Double = 0.0 // kcal
-    @Published var bodyTemperature: Double = 0.0 // °F
-    @Published var respiratoryRate: Double = 0.0 // breaths/min
-    @Published var sleepHours: Double = 0.0 // hrs
-    @Published var bodyWeight: Double = 0.0 // kg
-    @Published var heartRateTrend: [Double] = []
+    // 🫀 Actual Live Apple Health Values (nil until synced from Apple Health)
+    @Published var heartRate: Double? = nil
+    @Published var restingHeartRate: Double? = nil
+    @Published var bloodOxygen: Double? = nil
+    @Published var systolicBP: Double? = nil
+    @Published var diastolicBP: Double? = nil
+    @Published var bloodGlucose: Double? = nil
+    @Published var stepCount: Int? = nil
+    @Published var activeCalories: Double? = nil
+    @Published var bodyTemperature: Double? = nil
+    @Published var respiratoryRate: Double? = nil
+    @Published var sleepHours: Double? = nil
+    @Published var bodyWeight: Double? = nil
 
-    // Diagnostic Correlations & Smart Alerts
-    @Published var activeAlerts: [VitalAlert] = []
-    @Published var recommendedTests: [RecommendedDiagnosticTest] = []
+    var hasAnySyncedData: Bool {
+        heartRate != nil ||
+        restingHeartRate != nil ||
+        bloodOxygen != nil ||
+        (systolicBP != nil && diastolicBP != nil) ||
+        bloodGlucose != nil ||
+        stepCount != nil ||
+        bodyTemperature != nil ||
+        sleepHours != nil
+    }
 
     init() {
         self.isHealthDataAvailable = HKHealthStore.isHealthDataAvailable()
-        // Default baseline physiological readings (updated real-time by Apple Watch / HealthKit)
-        self.heartRate = 72.0
-        self.restingHeartRate = 68.0
-        self.bloodOxygen = 98.2
-        self.systolicBP = 118.0
-        self.diastolicBP = 78.0
-        self.bloodGlucose = 94.0
-        self.stepCount = 4820
-        self.activeCalories = 320.0
-        self.bodyTemperature = 98.6
-        self.respiratoryRate = 16.0
-        self.sleepHours = 7.4
-        self.bodyWeight = 68.5
-        evaluateVitalsAndRecommendTests()
     }
 
     // ==========================================
@@ -139,7 +123,7 @@ class HealthKitManager: ObservableObject {
     // ==========================================
     func requestAuthorization(completion: @escaping (Bool) -> Void = { _ in }) {
         guard HKHealthStore.isHealthDataAvailable() else {
-            self.authorizationError = "Health data is not available on this device."
+            self.authorizationError = "Apple Health is not available on this device."
             completion(false)
             return
         }
@@ -178,7 +162,7 @@ class HealthKitManager: ObservableObject {
         if let temp = HKQuantityType.quantityType(forIdentifier: .bodyTemperature) { typesToWrite.insert(temp) }
 
         guard let store = healthStore else {
-            self.authorizationError = "Health data unavailable."
+            self.authorizationError = "Apple Health is unavailable on this device."
             completion(false)
             return
         }
@@ -191,7 +175,7 @@ class HealthKitManager: ObservableObject {
                     self.fetchAllVitalsFromAppleHealth()
                     self.startLiveObserverQueries()
                 } else {
-                    self.authorizationError = error?.localizedDescription ?? "HealthKit access was denied."
+                    self.authorizationError = error?.localizedDescription ?? "Apple Health access was not granted."
                 }
                 completion(success)
             }
@@ -219,103 +203,346 @@ class HealthKitManager: ObservableObject {
     }
 
     // ==========================================
-    // 📊 FETCH ALL CURRENT VITALS
+    // 📊 FETCH ALL ACTUAL LIVE APPLE HEALTH DATA
     // ==========================================
     func fetchAllVitalsFromAppleHealth() {
-        guard HKHealthStore.isHealthDataAvailable() else { return }
+        guard HKHealthStore.isHealthDataAvailable(), isAuthorized else { return }
         self.isSyncing = true
         let group = DispatchGroup()
 
-        // 1. Heart Rate
         group.enter()
         fetchLatestQuantity(for: .heartRate, unit: HKUnit.count().unitDivided(by: .minute())) { [weak self] value in
-            if let val = value { self?.heartRate = round(val) }
+            self?.heartRate = value.map { round($0) }
             group.leave()
         }
 
-        // 2. Resting Pulse
         group.enter()
         fetchLatestQuantity(for: .restingHeartRate, unit: HKUnit.count().unitDivided(by: .minute())) { [weak self] value in
-            if let val = value { self?.restingHeartRate = round(val) }
+            self?.restingHeartRate = value.map { round($0) }
             group.leave()
         }
 
-        // 3. SpO2 Blood Oxygen
         group.enter()
         fetchLatestQuantity(for: .oxygenSaturation, unit: HKUnit.percent()) { [weak self] value in
-            if let val = value { self?.bloodOxygen = round(val * 1000.0) / 10.0 }
+            self?.bloodOxygen = value.map { round($0 * 1000.0) / 10.0 }
             group.leave()
         }
 
-        // 4. Blood Pressure
         group.enter()
         fetchLatestQuantity(for: .bloodPressureSystolic, unit: HKUnit.millimeterOfMercury()) { [weak self] valSys in
-            if let sys = valSys { self?.systolicBP = round(sys) }
+            self?.systolicBP = valSys.map { round($0) }
             self?.fetchLatestQuantity(for: .bloodPressureDiastolic, unit: HKUnit.millimeterOfMercury()) { valDia in
-                if let dia = valDia { self?.diastolicBP = round(dia) }
+                self?.diastolicBP = valDia.map { round($0) }
                 group.leave()
             }
         }
 
-        // 5. Blood Glucose
         group.enter()
         let mgPerDl = HKUnit(from: "mg/dL")
         fetchLatestQuantity(for: .bloodGlucose, unit: mgPerDl) { [weak self] value in
-            if let val = value { self?.bloodGlucose = round(val) }
+            self?.bloodGlucose = value.map { round($0) }
             group.leave()
         }
 
-        // 6. Step Count
         group.enter()
         fetchTodayCumulativeSum(for: .stepCount, unit: HKUnit.count()) { [weak self] sum in
-            if let s = sum { self?.stepCount = Int(s) }
+            self?.stepCount = sum.map { Int($0) }
             group.leave()
         }
 
-        // 7. Active Calories
         group.enter()
         fetchTodayCumulativeSum(for: .activeEnergyBurned, unit: HKUnit.kilocalorie()) { [weak self] kcal in
-            if let k = kcal { self?.activeCalories = round(k) }
+            self?.activeCalories = kcal.map { round($0) }
             group.leave()
         }
 
-        // 8. Body Temperature
         group.enter()
         fetchLatestQuantity(for: .bodyTemperature, unit: HKUnit.degreeFahrenheit()) { [weak self] temp in
-            if let t = temp { self?.bodyTemperature = round(t * 10.0) / 10.0 }
+            self?.bodyTemperature = temp.map { round($0 * 10.0) / 10.0 }
             group.leave()
         }
 
-        // 9. Respiratory Rate
         group.enter()
         fetchLatestQuantity(for: .respiratoryRate, unit: HKUnit.count().unitDivided(by: .minute())) { [weak self] resp in
-            if let r = resp { self?.respiratoryRate = round(r) }
+            self?.respiratoryRate = resp.map { round($0) }
+            group.leave()
+        }
+
+        group.enter()
+        fetchRecentSleepHours { [weak self] hours in
+            self?.sleepHours = hours
             group.leave()
         }
 
         group.notify(queue: .main) {
             self.isSyncing = false
             self.lastSyncDate = Date()
-            self.evaluateVitalsAndRecommendTests()
         }
     }
 
     // ==========================================
-    // 📈 FETCH HISTORICAL SAMPLES & PAST DATA FOR ANY VITAL
+    // 📈 FETCH TRUE 24H / 7D / 30D SUMMARY + CHART + LOGS FROM APPLE HEALTH
+    // Accurately recalculates Average, Min, Max, and Chart for the full selected range.
     // ==========================================
-    func fetchHistoricalSamples(
+    func fetchHistoricalSummary(
         vitalKey: String,
         timeRange: VitalTimeRange,
-        completion: @escaping ([HistoricalVitalSample]) -> Void
+        completion: @escaping (VitalHistorySummary) -> Void
     ) {
+        let empty = VitalHistorySummary(
+            average: nil,
+            minimum: nil,
+            maximum: nil,
+            totalCount: 0,
+            chartSamples: [],
+            logSamples: [],
+            latestSource: nil,
+            latestDate: nil
+        )
+
         guard isAuthorized, let store = healthStore else {
-            // Provide realistic historical timeline if HealthKit is not authorized yet
-            completion(generateFallbackHistory(vitalKey: vitalKey, timeRange: timeRange))
+            completion(empty)
             return
         }
 
+        if vitalKey == "STEPS" {
+            fetchStepsSummary(store: store, timeRange: timeRange, completion: completion)
+            return
+        }
+
+        if vitalKey == "SLEEP" {
+            fetchSleepSummary(store: store, timeRange: timeRange, completion: completion)
+            return
+        }
+
+        fetchDiscreteQuantitySummary(store: store, vitalKey: vitalKey, timeRange: timeRange, completion: completion)
+    }
+
+    // ==========================================
+    // 🚶 STEPS: TRUE HOURLY (24H) / DAILY (7D, 30D) TOTALS VIA HKStatisticsCollectionQuery
+    // Deduplicates iPhone + Apple Watch exactly like the Apple Health app.
+    // ==========================================
+    private func fetchStepsSummary(
+        store: HKHealthStore,
+        timeRange: VitalTimeRange,
+        completion: @escaping (VitalHistorySummary) -> Void
+    ) {
+        guard let stepType = HKQuantityType.quantityType(forIdentifier: .stepCount) else {
+            completion(VitalHistorySummary(average: nil, minimum: nil, maximum: nil, totalCount: 0, chartSamples: [], logSamples: [], latestSource: nil, latestDate: nil))
+            return
+        }
+
+        let calendar = Calendar.current
+        let now = Date()
+        let isDaily = timeRange != .day24h
+        let startDate: Date
+        let interval: DateComponents
+        let anchorDate: Date
+
+        if isDaily {
+            let todayStart = calendar.startOfDay(for: now)
+            startDate = calendar.date(byAdding: .day, value: -(timeRange.days - 1), to: todayStart) ?? todayStart
+            interval = DateComponents(day: 1)
+            anchorDate = todayStart
+        } else {
+            startDate = calendar.date(byAdding: .hour, value: -23, to: now) ?? now
+            interval = DateComponents(hour: 1)
+            anchorDate = calendar.startOfDay(for: now)
+        }
+
+        let predicate = HKQuery.predicateForSamples(withStart: startDate, end: now, options: .strictStartDate)
+        let query = HKStatisticsCollectionQuery(
+            quantityType: stepType,
+            quantitySamplePredicate: predicate,
+            options: .cumulativeSum,
+            anchorDate: anchorDate,
+            intervalComponents: interval
+        )
+
+        query.initialResultsHandler = { _, results, error in
+            guard let collection = results, error == nil else {
+                DispatchQueue.main.async {
+                    completion(VitalHistorySummary(average: nil, minimum: nil, maximum: nil, totalCount: 0, chartSamples: [], logSamples: [], latestSource: nil, latestDate: nil))
+                }
+                return
+            }
+
+            var buckets: [HistoricalVitalSample] = []
+            collection.enumerateStatistics(from: startDate, to: now) { stats, _ in
+                if let sum = stats.sumQuantity()?.doubleValue(for: HKUnit.count()), sum > 0 {
+                    buckets.append(HistoricalVitalSample(
+                        id: "steps_\(stats.startDate.timeIntervalSince1970)",
+                        date: stats.startDate,
+                        value: round(sum),
+                        secondaryValue: nil,
+                        unit: "steps",
+                        sourceName: "Apple Health (Combined)",
+                        isDailyBucket: isDaily
+                    ))
+                }
+            }
+
+            let values = buckets.map(\.value)
+            let avg = values.isEmpty ? nil : round((values.reduce(0, +) / Double(values.count)) * 10.0) / 10.0
+            let minVal = values.min()
+            let maxVal = values.max()
+            let newestFirst = Array(buckets.reversed())
+
+            let summary = VitalHistorySummary(
+                average: avg,
+                minimum: minVal,
+                maximum: maxVal,
+                totalCount: buckets.count,
+                chartSamples: newestFirst,
+                logSamples: newestFirst,
+                latestSource: "Apple Health (Combined)",
+                latestDate: newestFirst.first?.date
+            )
+
+            DispatchQueue.main.async {
+                completion(summary)
+            }
+        }
+
+        store.execute(query)
+    }
+
+    // ==========================================
+    // 😴 SLEEP: TRUE NIGHTLY TOTALS (ONLY ACTUAL ASLEEP STAGES, NO DOUBLE-COUNTING)
+    // ==========================================
+    private func isAsleepCategoryValue(_ rawValue: Int) -> Bool {
+        if #available(iOS 16.0, *) {
+            return rawValue == HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue ||
+                   rawValue == HKCategoryValueSleepAnalysis.asleepCore.rawValue ||
+                   rawValue == HKCategoryValueSleepAnalysis.asleepDeep.rawValue ||
+                   rawValue == HKCategoryValueSleepAnalysis.asleepREM.rawValue
+        } else {
+            return rawValue == HKCategoryValueSleepAnalysis.asleep.rawValue
+        }
+    }
+
+    private func fetchSleepSummary(
+        store: HKHealthStore,
+        timeRange: VitalTimeRange,
+        completion: @escaping (VitalHistorySummary) -> Void
+    ) {
+        guard let sleepType = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) else {
+            completion(VitalHistorySummary(average: nil, minimum: nil, maximum: nil, totalCount: 0, chartSamples: [], logSamples: [], latestSource: nil, latestDate: nil))
+            return
+        }
+
+        let calendar = Calendar.current
+        let now = Date()
+        let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: now) ?? now
+        let predicate = HKQuery.predicateForSamples(withStart: startDate, end: now, options: .strictStartDate)
+        let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
+
+        let query = HKSampleQuery(
+            sampleType: sleepType,
+            predicate: predicate,
+            limit: HKObjectQueryNoLimit,
+            sortDescriptors: [sortDescriptor]
+        ) { [weak self] _, results, error in
+            guard let self = self,
+                  let rawSamples = results as? [HKCategorySample], !rawSamples.isEmpty, error == nil else {
+                DispatchQueue.main.async {
+                    completion(VitalHistorySummary(average: nil, minimum: nil, maximum: nil, totalCount: 0, chartSamples: [], logSamples: [], latestSource: nil, latestDate: nil))
+                }
+                return
+            }
+
+            let asleepSamples = rawSamples.filter { self.isAsleepCategoryValue($0.value) }
+            guard !asleepSamples.isEmpty else {
+                DispatchQueue.main.async {
+                    completion(VitalHistorySummary(average: nil, minimum: nil, maximum: nil, totalCount: 0, chartSamples: [], logSamples: [], latestSource: nil, latestDate: nil))
+                }
+                return
+            }
+
+            // Group asleep intervals by morning wake day (shifting timestamps back 6 hours if after 6 PM so overnight sleep belongs to the wake day)
+            var byNight: [Date: (intervals: [(Date, Date)], source: String)] = [:]
+            for sample in asleepSamples {
+                // Assign sleep session to the calendar day of its endDate (morning wake date)
+                let wakeDay = calendar.startOfDay(for: sample.endDate)
+                let src = sample.sourceRevision.source.name.isEmpty ? "Apple Health" : sample.sourceRevision.source.name
+                var entry = byNight[wakeDay] ?? (intervals: [], source: src)
+                entry.intervals.append((sample.startDate, sample.endDate))
+                byNight[wakeDay] = entry
+            }
+
+            // Merge overlapping asleep intervals per night so we never double-count across sources
+            var nightlyBuckets: [HistoricalVitalSample] = []
+            for (day, entry) in byNight {
+                let totalSeconds = self.mergedIntervalSeconds(entry.intervals)
+                let hrs = round((totalSeconds / 3600.0) * 10.0) / 10.0
+                if hrs > 0 {
+                    nightlyBuckets.append(HistoricalVitalSample(
+                        id: "sleep_\(day.timeIntervalSince1970)",
+                        date: day,
+                        value: hrs,
+                        secondaryValue: nil,
+                        unit: "hrs",
+                        sourceName: entry.source,
+                        isDailyBucket: true
+                    ))
+                }
+            }
+
+            nightlyBuckets.sort { $0.date > $1.date }
+            let values = nightlyBuckets.map(\.value)
+            let avg = values.isEmpty ? nil : round((values.reduce(0, +) / Double(values.count)) * 10.0) / 10.0
+            let minVal = values.min()
+            let maxVal = values.max()
+
+            let latestSample = asleepSamples.first
+            let latestSource = latestSample?.sourceRevision.source.name.isEmpty == false ? latestSample?.sourceRevision.source.name : "Apple Health"
+
+            let summary = VitalHistorySummary(
+                average: avg,
+                minimum: minVal,
+                maximum: maxVal,
+                totalCount: nightlyBuckets.count,
+                chartSamples: nightlyBuckets,
+                logSamples: nightlyBuckets,
+                latestSource: latestSource,
+                latestDate: latestSample?.endDate
+            )
+
+            DispatchQueue.main.async {
+                completion(summary)
+            }
+        }
+
+        store.execute(query)
+    }
+
+    private func mergedIntervalSeconds(_ intervals: [(Date, Date)]) -> TimeInterval {
+        let sorted = intervals.filter { $0.1 > $0.0 }.sorted { $0.0 < $1.0 }
+        guard !sorted.isEmpty else { return 0 }
+        var merged: [(Date, Date)] = [sorted[0]]
+        for current in sorted.dropFirst() {
+            if let last = merged.last, current.0 <= last.1 {
+                merged[merged.count - 1] = (last.0, max(last.1, current.1))
+            } else {
+                merged.append(current)
+            }
+        }
+        return merged.reduce(0) { $0 + $1.1.timeIntervalSince($1.0) }
+    }
+
+    // ==========================================
+    // ❤️ DISCRETE METRICS (HR, SpO2, BP, GLUCOSE, TEMP, RESPIRATORY)
+    // True full-period Avg/Min/Max via HKStatisticsQuery + bucketed chart + real logs!
+    // ==========================================
+    private func fetchDiscreteQuantitySummary(
+        store: HKHealthStore,
+        vitalKey: String,
+        timeRange: VitalTimeRange,
+        completion: @escaping (VitalHistorySummary) -> Void
+    ) {
         var quantityId: HKQuantityTypeIdentifier?
         var unit: HKUnit = HKUnit.count()
+        var scaleMultiplier: Double = 1.0
 
         switch vitalKey {
         case "HEART_RATE":
@@ -327,15 +554,13 @@ class HealthKitManager: ObservableObject {
         case "SPO2":
             quantityId = .oxygenSaturation
             unit = HKUnit.percent()
+            scaleMultiplier = 100.0
         case "BP":
             quantityId = .bloodPressureSystolic
             unit = HKUnit.millimeterOfMercury()
         case "GLUCOSE":
             quantityId = .bloodGlucose
             unit = HKUnit(from: "mg/dL")
-        case "STEPS":
-            quantityId = .stepCount
-            unit = HKUnit.count()
         case "TEMP":
             quantityId = .bodyTemperature
             unit = HKUnit.degreeFahrenheit()
@@ -343,12 +568,12 @@ class HealthKitManager: ObservableObject {
             quantityId = .respiratoryRate
             unit = HKUnit.count().unitDivided(by: .minute())
         default:
-            quantityId = .heartRate
-            unit = HKUnit.count().unitDivided(by: .minute())
+            completion(VitalHistorySummary(average: nil, minimum: nil, maximum: nil, totalCount: 0, chartSamples: [], logSamples: [], latestSource: nil, latestDate: nil))
+            return
         }
 
         guard let qId = quantityId, let quantityType = HKQuantityType.quantityType(forIdentifier: qId) else {
-            completion(generateFallbackHistory(vitalKey: vitalKey, timeRange: timeRange))
+            completion(VitalHistorySummary(average: nil, minimum: nil, maximum: nil, totalCount: 0, chartSamples: [], logSamples: [], latestSource: nil, latestDate: nil))
             return
         }
 
@@ -356,43 +581,139 @@ class HealthKitManager: ObservableObject {
         let now = Date()
         let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: now) ?? now
         let predicate = HKQuery.predicateForSamples(withStart: startDate, end: now, options: .strictStartDate)
-        let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
+        let isDaily = timeRange != .day24h
+        let unitLabel = unitStringFor(vitalKey: vitalKey)
 
-        let query = HKSampleQuery(
+        let group = DispatchGroup()
+        var periodAvg: Double? = nil
+        var periodMin: Double? = nil
+        var periodMax: Double? = nil
+        var chartBuckets: [HistoricalVitalSample] = []
+        var recentLogs: [HistoricalVitalSample] = []
+        var totalSamplesInRange: Int = 0
+
+        // 1. Full-period exact Avg / Min / Max (NO 100-sample cap!)
+        group.enter()
+        let statsQuery = HKStatisticsQuery(
+            quantityType: quantityType,
+            quantitySamplePredicate: predicate,
+            options: [.discreteAverage, .discreteMin, .discreteMax]
+        ) { _, stats, _ in
+            if let avg = stats?.averageQuantity()?.doubleValue(for: unit) {
+                periodAvg = round(avg * scaleMultiplier * 10.0) / 10.0
+            }
+            if let minV = stats?.minimumQuantity()?.doubleValue(for: unit) {
+                periodMin = round(minV * scaleMultiplier * 10.0) / 10.0
+            }
+            if let maxV = stats?.maximumQuantity()?.doubleValue(for: unit) {
+                periodMax = round(maxV * scaleMultiplier * 10.0) / 10.0
+            }
+            group.leave()
+        }
+        store.execute(statsQuery)
+
+        // 2. Bucketed Chart Points (Hourly for 24H, Daily for 7D & 30D)
+        group.enter()
+        let interval = isDaily ? DateComponents(day: 1) : DateComponents(hour: 1)
+        let anchorDate = calendar.startOfDay(for: now)
+        let collectionQuery = HKStatisticsCollectionQuery(
+            quantityType: quantityType,
+            quantitySamplePredicate: predicate,
+            options: .discreteAverage,
+            anchorDate: anchorDate,
+            intervalComponents: interval
+        )
+        collectionQuery.initialResultsHandler = { _, results, _ in
+            results?.enumerateStatistics(from: startDate, to: now) { stats, _ in
+                if let avg = stats.averageQuantity()?.doubleValue(for: unit) {
+                    chartBuckets.append(HistoricalVitalSample(
+                        id: "bucket_\(vitalKey)_\(stats.startDate.timeIntervalSince1970)",
+                        date: stats.startDate,
+                        value: round(avg * scaleMultiplier * 10.0) / 10.0,
+                        secondaryValue: nil,
+                        unit: unitLabel,
+                        sourceName: "Apple Health",
+                        isDailyBucket: isDaily
+                    ))
+                }
+            }
+            group.leave()
+        }
+        store.execute(collectionQuery)
+
+        // 3. Individual Recent Apple Health Records in this window (with exact device source names)
+        group.enter()
+        let sortDesc = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
+        let sampleQuery = HKSampleQuery(
             sampleType: quantityType,
             predicate: predicate,
-            limit: 100,
-            sortDescriptors: [sortDescriptor]
-        ) { _, results, error in
-            guard let samples = results as? [HKQuantitySample], !samples.isEmpty, error == nil else {
-                DispatchQueue.main.async {
-                    completion(self.generateFallbackHistory(vitalKey: vitalKey, timeRange: timeRange))
+            limit: HKObjectQueryNoLimit,
+            sortDescriptors: [sortDesc]
+        ) { _, results, _ in
+            if let samples = results as? [HKQuantitySample] {
+                totalSamplesInRange = samples.count
+                recentLogs = samples.prefix(100).map { sample in
+                    let rawVal = sample.quantity.doubleValue(for: unit) * scaleMultiplier
+                    let src = sample.sourceRevision.source.name
+                    return HistoricalVitalSample(
+                        id: sample.uuid.uuidString,
+                        date: sample.endDate,
+                        value: round(rawVal * 10.0) / 10.0,
+                        secondaryValue: nil,
+                        unit: unitLabel,
+                        sourceName: src.isEmpty ? "Apple Health" : src,
+                        isDailyBucket: false
+                    )
                 }
+            }
+            group.leave()
+        }
+        store.execute(sampleQuery)
+
+        group.notify(queue: .main) {
+            let summary = VitalHistorySummary(
+                average: periodAvg,
+                minimum: periodMin,
+                maximum: periodMax,
+                totalCount: totalSamplesInRange,
+                chartSamples: Array(chartBuckets.reversed()),
+                logSamples: recentLogs,
+                latestSource: recentLogs.first?.sourceName,
+                latestDate: recentLogs.first?.date
+            )
+            completion(summary)
+        }
+    }
+
+    private func fetchRecentSleepHours(completion: @escaping (Double?) -> Void) {
+        guard let store = healthStore,
+              let sleepType = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) else {
+            completion(nil)
+            return
+        }
+
+        let now = Date()
+        let startDate = Calendar.current.date(byAdding: .hour, value: -24, to: now) ?? now
+        let predicate = HKQuery.predicateForSamples(withStart: startDate, end: now, options: .strictStartDate)
+
+        let query = HKSampleQuery(
+            sampleType: sleepType,
+            predicate: predicate,
+            limit: HKObjectQueryNoLimit,
+            sortDescriptors: nil
+        ) { [weak self] _, results, _ in
+            guard let self = self,
+                  let samples = results as? [HKCategorySample], !samples.isEmpty else {
+                DispatchQueue.main.async { completion(nil) }
                 return
             }
-
-            let mapped: [HistoricalVitalSample] = samples.map { sample in
-                var rawVal = sample.quantity.doubleValue(for: unit)
-                if vitalKey == "SPO2" {
-                    rawVal = round(rawVal * 1000.0) / 10.0
-                }
-                
-                let source = sample.sourceRevision.source.name
-                let classification = "Recorded"
-
-                return HistoricalVitalSample(
-                    id: sample.uuid.uuidString,
-                    date: sample.endDate,
-                    value: round(rawVal * 10.0) / 10.0,
-                    secondaryValue: nil,
-                    unit: self.unitStringFor(vitalKey: vitalKey),
-                    sourceName: source.isEmpty ? "Apple Health" : source,
-                    classification: classification
-                )
-            }
-
+            let asleepIntervals = samples
+                .filter { self.isAsleepCategoryValue($0.value) }
+                .map { ($0.startDate, $0.endDate) }
+            let totalSeconds = self.mergedIntervalSeconds(asleepIntervals)
+            let hours = round((totalSeconds / 3600.0) * 10.0) / 10.0
             DispatchQueue.main.async {
-                completion(mapped)
+                completion(hours > 0 ? hours : nil)
             }
         }
 
@@ -408,64 +729,9 @@ class HealthKitManager: ObservableObject {
         case "STEPS": return "steps"
         case "TEMP": return "°F"
         case "RESPIRATORY": return "breaths/min"
+        case "SLEEP": return "hrs"
         default: return ""
         }
-    }
-
-    // ==========================================
-    // 📊 REALISTIC FALLBACK HISTORY GENERATOR
-    // ==========================================
-    func generateFallbackHistory(vitalKey: String, timeRange: VitalTimeRange) -> [HistoricalVitalSample] {
-        let calendar = Calendar.current
-        let now = Date()
-        let count = timeRange == .day24h ? 12 : (timeRange == .week7d ? 14 : 20)
-        var samples: [HistoricalVitalSample] = []
-
-        let baseValue: Double
-        let variance: Double
-        let unit = unitStringFor(vitalKey: vitalKey)
-
-        switch vitalKey {
-        case "HEART_RATE":
-            baseValue = 74.0; variance = 8.0
-        case "RESTING_PULSE":
-            baseValue = 68.0; variance = 4.0
-        case "SPO2":
-            baseValue = 98.4; variance = 1.2
-        case "BP":
-            baseValue = 122.0; variance = 6.0
-        case "GLUCOSE":
-            baseValue = 98.0; variance = 14.0
-        case "STEPS":
-            baseValue = 7200.0; variance = 1800.0
-        case "TEMP":
-            baseValue = 98.6; variance = 0.4
-        default:
-            baseValue = 70.0; variance = 5.0
-        }
-
-        for i in 0..<count {
-            let offsetHours = (timeRange == .day24h) ? (i * 2) : (i * (timeRange.days * 24 / count))
-            let date = calendar.date(byAdding: .hour, value: -offsetHours, to: now) ?? now
-            let randomDelta = Double.random(in: -variance...variance)
-            let val = max(1.0, round((baseValue + randomDelta) * 10.0) / 10.0)
-
-            let classification = "Recorded"
-
-            let source = (i % 2 == 0) ? "Apple Watch Series 9" : "iPhone Sensor"
-
-            samples.append(HistoricalVitalSample(
-                id: "hist_\(vitalKey)_\(i)",
-                date: date,
-                value: val,
-                secondaryValue: vitalKey == "BP" ? round(val * 0.66) : nil,
-                unit: unit,
-                sourceName: source,
-                classification: classification
-            ))
-        }
-
-        return samples
     }
 
     // ==========================================
@@ -489,7 +755,7 @@ class HealthKitManager: ObservableObject {
             sortDescriptors: [sortDescriptor]
         ) { _, results, _ in
             guard let sample = results?.first as? HKQuantitySample else {
-                completion(nil)
+                DispatchQueue.main.async { completion(nil) }
                 return
             }
             let value = sample.quantity.doubleValue(for: unit)
@@ -529,7 +795,7 @@ class HealthKitManager: ObservableObject {
             options: .cumulativeSum
         ) { _, statistics, _ in
             guard let sum = statistics?.sumQuantity() else {
-                completion(nil)
+                DispatchQueue.main.async { completion(nil) }
                 return
             }
             let value = sum.doubleValue(for: unit)
@@ -546,7 +812,7 @@ class HealthKitManager: ObservableObject {
     }
 
     // ==========================================
-    // ✍️ LOG MANUAL VITAL READING
+    // ✍️ SAVE MANUAL RECORD DIRECTLY TO APPLE HEALTH
     // ==========================================
     func logManualReading(
         type: HKQuantityTypeIdentifier,
@@ -555,7 +821,8 @@ class HealthKitManager: ObservableObject {
         date: Date = Date(),
         completion: @escaping (Bool) -> Void
     ) {
-        guard let quantityType = HKQuantityType.quantityType(forIdentifier: type) else {
+        guard let quantityType = HKQuantityType.quantityType(forIdentifier: type),
+              let store = healthStore else {
             completion(false)
             return
         }
@@ -568,11 +835,6 @@ class HealthKitManager: ObservableObject {
             end: date
         )
 
-        guard let store = healthStore else {
-            completion(false)
-            return
-        }
-
         store.save(sample) { [weak self] success, _ in
             DispatchQueue.main.async {
                 if success {
@@ -581,20 +843,5 @@ class HealthKitManager: ObservableObject {
                 completion(success)
             }
         }
-    }
-
-    // ==========================================
-    // 💡 DIAGNOSTIC CORRELATION & LAB RECOMMENDATION
-    // ==========================================
-    func evaluateVitalsAndRecommendTests() {
-        var alerts: [VitalAlert] = []
-        var recs: [RecommendedDiagnosticTest] = []
-
-        let nowStr = "Live Telemetry"
-
-        // Neutral telemetry state - no algorithmic clinical diagnoses or test predictions
-        // Health metrics are displayed as recorded logs for personal fitness tracking and doorstep phlebotomy records.
-        self.activeAlerts = []
-        self.recommendedTests = []
     }
 }

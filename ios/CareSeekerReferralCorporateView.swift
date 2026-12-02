@@ -26,23 +26,16 @@ struct CorporateStaffMember: Identifiable, Equatable {
 
 struct CareSeekerReferralCorporateView: View {
     @State private var subTab: String = "REFERRAL" // "REFERRAL" | "CORPORATE"
-    @State private var referralCode: String = "MM-HEALTH-RAHUL200"
-    @State private var walletBalance: Int = 400
+    @State private var referralCode: String = "MEDMARG200"
+    @State private var walletBalance: Int = 0
     @State private var isCopied: Bool = false
 
-    @State private var referralHistory: [ReferralRecord] = [
-        ReferralRecord(id: "ref_1", friendName: "Suresh Varma", date: "24 Aug 2026", testBooked: "Aarogyam 1.3 Full Body", rewardEarned: 200, status: "CREDITED"),
-        ReferralRecord(id: "ref_2", friendName: "Priya Reddy", date: "11 Aug 2026", testBooked: "Thyroid Total Profile", rewardEarned: 200, status: "CREDITED")
-    ]
+    @State private var referralHistory: [ReferralRecord] = []
 
     // Corporate State
-    @State private var companyName: String = "Sri Balaji Tech Solutions Pvt Ltd"
-    @State private var companyGstin: String = "37AAAAA0000A1Z5"
-    @State private var staffList: [CorporateStaffMember] = [
-        CorporateStaffMember(id: "emp_101", name: "M. Doraswamy Raju", designation: "Engineering Lead", age: 34, gender: "Male", packageAssigned: "Executive Annual Wellness (92 Params)", status: "SAMPLE_COLLECTED"),
-        CorporateStaffMember(id: "emp_102", name: "K. Suneetha", designation: "Operations Manager", age: 29, gender: "Female", packageAssigned: "Executive Annual Wellness (92 Params)", status: "REPORT_READY"),
-        CorporateStaffMember(id: "emp_103", name: "R. Naveen Kumar", designation: "QA Specialist", age: 27, gender: "Male", packageAssigned: "Pre-Employment Health Screen", status: "SCHEDULED")
-    ]
+    @State private var companyName: String = ""
+    @State private var companyGstin: String = ""
+    @State private var staffList: [CorporateStaffMember] = []
 
     @State private var showAddStaffSheet: Bool = false
     @State private var newStaffName: String = ""
@@ -217,7 +210,7 @@ struct CareSeekerReferralCorporateView: View {
                 // Share Buttons
                 HStack(spacing: 10) {
                     Button(action: {
-                        let msg = "Book NABL certified diagnostic health tests at home in Tirupati with MedMarg. Use my referral code *\(referralCode)* to get ₹200 OFF: https://medmarg.sriddha.com"
+                        let msg = "Book doorstep lab sample collection at home with MedMarg. Use my referral code *\(referralCode)* to get ₹200 OFF: https://medmarg.com"
                         let urlStr = "https://wa.me/?text=\(msg.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
                         if let url = URL(string: urlStr) {
                             UIApplication.shared.open(url)

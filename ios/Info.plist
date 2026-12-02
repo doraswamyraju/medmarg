@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -37,9 +37,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>MedMarg connects to Apple Health to display your recorded health metrics (such as Heart Rate, Blood Oxygen, Blood Pressure, and Activity) for personal wellness tracking and sample collection baseline records.</string>
+	<string>MedMarg connects to Apple Health to display your live recorded wellness metrics (Heart Rate, Blood Oxygen, Blood Pressure, Steps, and Sleep) for personal tracking only.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>MedMarg allows you to log routine vital readings directly into Apple Health.</string>
+	<string>MedMarg allows you to save your own manual wellness readings into Apple Health.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>MedMarg uses Face ID / Touch ID for fast and secure client login.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
@@ -49,7 +49,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>MedMarg uses your camera to scan vacutainer barcodes and capture sample collection verification photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>MedMarg requires photo library access to upload doctor prescriptions and attach diagnostic reports.</string>
+	<string>MedMarg requires photo library access so you can upload lab test slips for booking assistance.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiresFullScreen</key>
@@ -57,7 +57,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationCategoryType</key>
-	<string>public.app-category.medical</string>
+	<string>public.app-category.healthcare-fitness</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

@@ -123,62 +123,71 @@ struct BottomSheetMenuView: View {
                 tabIndex: 0,
                 icon: "house.fill",
                 title: "Home",
-                description: "Healthcare & Wellness Hub, Instant Booking & Curated Plans",
-                subTabs: [(0, "Curated Plans"), (1, "Offers Zone"), (2, "Instant Services")]
+                description: "Quick search, packages & doorstep booking hub",
+                subTabs: []
             )
 
-            // Tab 1: Labs & Tests Matrix
+            // Tab 1: Tests & Packages
             bottomSheetModuleCard(
                 tabIndex: 1,
                 icon: "flask.fill",
-                title: "Labs & Tests Matrix",
-                description: "913+ Pathology Tests, Profiles, Health Packages & Multi-Lab Pricing",
-                subTabs: [(0, "All Matrix"), (1, "Health Packages"), (2, "Diagnostic Profiles"), (3, "Individual Tests")]
+                title: "Tests & Packages",
+                description: "Browse lab tests, profiles & partner lab pricing",
+                subTabs: []
             )
 
-            // Tab 2: Apple Health Vitals Hub
+            // Tab 2: Apple Health
             bottomSheetModuleCard(
                 tabIndex: 2,
                 icon: "heart.fill",
-                title: "Apple Health Vitals & History",
-                description: "Real-Time Telemetry, Past 24h/7D/30D Historical Analytics & Alerts",
-                subTabs: [(0, "Live Telemetry"), (1, "Historical Data"), (2, "Vital Alerts")]
+                title: "Apple Health",
+                description: "View your live Apple Health data when connected",
+                subTabs: []
             )
 
-            // Tab 3: Track Radar
+            // Tab 3: Track Sample
             bottomSheetModuleCard(
                 tabIndex: 3,
                 icon: "location.fill.viewfinder",
-                title: "Live Tracking & Dispatch",
-                description: "Phlebotomist GPS Radar, 4-Digit Handover OTP & IoT Cold-Chain 3.8°C",
-                subTabs: [(0, "Active Radar"), (1, "Doorstep OTP"), (2, "Collector Contact")]
+                title: "Track Sample",
+                description: "Live phlebotomist tracking & handover OTP",
+                subTabs: []
             )
 
-            // Tab 4: Reports Vault
+            // Tab 7: Orders
+            bottomSheetModuleCard(
+                tabIndex: 7,
+                icon: "bag.fill",
+                title: "Orders",
+                description: "View upcoming and completed doorstep bookings",
+                subTabs: []
+            )
+
+            // Tab 4: Lab Reports
             bottomSheetModuleCard(
                 tabIndex: 4,
                 icon: "doc.text.fill",
-                title: "Digital Health Vault",
-                description: "NABL PDF Lab Reports & Multi-Month Longitudinal Biomarker Trends",
-                subTabs: [(0, "NABL Reports"), (1, "Biomarker Trends"), (2, "Google Drive Sync")]
+                title: "Lab Reports",
+                description: "Access reports uploaded by your partner laboratory",
+                subTabs: []
             )
 
-            // Tab 5: Referrals & Corporate
+            // Tab 5: Refer & Earn
             bottomSheetModuleCard(
                 tabIndex: 5,
                 icon: "gift.fill",
-                title: "Refer & Corporate Wellness",
-                description: "Earn ₹200 Wallet Cash per Referral & Manage Corporate Staff Roster",
-                subTabs: [(0, "Refer & Earn"), (1, "Corporate Wellness"), (2, "Staff Health Roster")]
+                title: "Refer & Earn",
+                description: "Share your referral code & corporate bookings",
+                subTabs: []
             )
 
-            // Tab 6: Profile & Family
+            // Tab 6: Profile & Settings
             bottomSheetModuleCard(
                 tabIndex: 6,
                 icon: "person.crop.circle.fill",
-                title: "Care Seeker Profile & Family",
-                description: "ABHA ID, Linked Family Profiles, Saved Addresses & Preferences",
-                subTabs: [(0, "Care Seeker Profile"), (1, "ABHA Digital ID"), (2, "Linked Family")]
+                title: "Profile & Settings",
+                description: "Account details, family members & saved addresses",
+                subTabs: []
             )
         }
     }

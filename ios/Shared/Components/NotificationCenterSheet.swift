@@ -70,11 +70,11 @@ struct NotificationCenterSheet: View {
             // Filter Tabs Bar
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    notificationFilterPill(key: "ALL", label: "All Alerts (\(notifications.count))")
-                    notificationFilterPill(key: "SYNC", label: "Catalog Sync")
-                    notificationFilterPill(key: "ACCESS", label: "Users & Doctors")
-                    notificationFilterPill(key: "LICENSE", label: "NABL Labs")
-                    notificationFilterPill(key: "TELEMETRY", label: "Cold-Chain")
+                    notificationFilterPill(key: "ALL", label: "All (\(notifications.count))")
+                    notificationFilterPill(key: "SYNC", label: "Bookings")
+                    notificationFilterPill(key: "ACCESS", label: "Account")
+                    notificationFilterPill(key: "LICENSE", label: "Partner Labs")
+                    notificationFilterPill(key: "TELEMETRY", label: "Sample Pickup")
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
@@ -95,7 +95,7 @@ struct NotificationCenterSheet: View {
                     Text("No Notifications")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(MedMargTheme.slate700)
-                    Text("You're all caught up with your medical alerts.")
+                    Text("You're all caught up with your notifications.")
                         .font(.system(size: 12))
                         .foregroundColor(MedMargTheme.slate500)
                     Spacer()

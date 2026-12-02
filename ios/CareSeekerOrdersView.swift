@@ -150,7 +150,7 @@ struct CareSeekerOrdersView: View {
                     .font(.system(size: 20, weight: .bold, design: .rounded))
                     .foregroundColor(MedMargTheme.slate900)
 
-                Text("Track live cold-chain phlebotomy, verify OTP handover, and download NABL reports.")
+                Text("Track live doorstep sample collection, verify OTP handover, and view lab reports.")
                     .font(.system(size: 11))
                     .foregroundColor(MedMargTheme.slate500)
             }
@@ -463,7 +463,7 @@ struct CareSeekerOrdersView: View {
                     Button(action: { selectedTab = 4 }) {
                         HStack(spacing: 6) {
                             Image(systemName: "doc.text.fill")
-                            Text("View NABL Report")
+                            Text("View Lab Report")
                                 .font(.system(size: 11, weight: .bold))
                         }
                         .foregroundColor(MedMargTheme.primaryTeal)
@@ -689,7 +689,7 @@ struct CareSeekerOrdersView: View {
                         receiptRow(title: "Booking Date", value: ord.date)
                         receiptRow(title: "Slot Window", value: ord.slot)
                         receiptRow(title: "Sample Pickup Address", value: ord.address)
-                        receiptRow(title: "NABL Partner Lab", value: ord.labPartner)
+                        receiptRow(title: "Partner Lab", value: ord.labPartner)
                         receiptRow(title: "Payment Status", value: ord.paymentStatus)
                         if let phlebo = ord.phlebotomistName {
                             receiptRow(title: "Phlebotomist", value: phlebo)

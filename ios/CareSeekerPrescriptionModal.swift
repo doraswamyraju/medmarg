@@ -1,32 +1,37 @@
 import SwiftUI
+import PhotosUI
 
 // =========================================================================
-// 📄 CARE SEEKER PRESCRIPTION UPLOAD MODAL
-// 100% Feature Parity with Web CareSeekerPrescriptionModal.jsx
+// 📄 CARE SEEKER TEST SLIP / PRESCRIPTION UPLOAD MODAL
+// Strictly booking assistance: helps customers find matching lab tests
+// from their doctor's lab test order slip. Zero pharmacist/medical advice.
 // =========================================================================
 
 struct CareSeekerPrescriptionModal: View {
     @Binding var isOpen: Bool
 
-    @State private var careSeekerName: String = "Rahul Sharma"
-    @State private var phone: String = "+91 98765 43210"
-    @State private var address: String = "Plot 42, Air Bypass Road, Tirupati, AP"
+    @State private var careSeekerName: String = ""
+    @State private var phone: String = ""
+    @State private var address: String = ""
     @State private var notes: String = ""
     @State private var isUploaded: Bool = false
     @State private var isSubmitting: Bool = false
+    @State private var selectedImage: UIImage? = nil
+    @State private var showCameraPicker: Bool = false
+    @State private var selectedPhotoItem: PhotosPickerItem? = nil
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    
+
                     if isUploaded {
                         uploadSuccessCard
                     } else {
-                        // 1. Upload Banner
+                        // 1. Booking Assistance Banner
                         uploadBanner
 
-                        // 2. Prescription File Picker Box
+                        // 2. Test Slip File Picker Box
                         prescriptionPickerBox
 
                         // 3. Contact & Address Form
@@ -41,18 +46,34 @@ struct CareSeekerPrescriptionModal: View {
                 .padding(16)
             }
             .background(MedMargTheme.slate50)
-            .navigationTitle("Upload Doctor Prescription")
+            .navigationTitle("Upload Lab Test Slip")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { isOpen = false }
                 }
             }
+            .sheet(isPresented: $showCameraPicker) {
+                ImagePickerView(selectedImage: $selectedImage) { img in
+                    selectedImage = img
+                }
+            }
+            .onChange(of: selectedPhotoItem) { newItem in
+                guard let newItem = newItem else { return }
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self),
+                       let img = UIImage(data: data) {
+                        await MainActor.run {
+                            selectedImage = img
+                        }
+                    }
+                }
+            }
         }
     }
 
     // ==========================================
-    // 📢 1. UPLOAD BANNER
+    // 📢 1. BOOKING ASSISTANCE BANNER
     // ==========================================
     private var uploadBanner: some View {
         HStack(spacing: 12) {
@@ -61,10 +82,10 @@ struct CareSeekerPrescriptionModal: View {
                 .foregroundColor(MedMargTheme.amberGold)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("15-Minute Pharmacist Callback")
+                Text("Booking Support Callback")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(MedMargTheme.slate900)
-                Text("Our certified medical team reviews your Rx and prepares the exact diagnostic test cart.")
+                Text("Upload your doctor's lab test slip and our booking coordinator will help you find the matching lab tests in our catalog.")
                     .font(.system(size: 11))
                     .foregroundColor(MedMargTheme.slate500)
             }
@@ -77,29 +98,37 @@ struct CareSeekerPrescriptionModal: View {
     }
 
     // ==========================================
-    // 📸 2. PRESCRIPTION PICKER BOX
+    // 📸 2. TEST SLIP PICKER BOX
     // ==========================================
     private var prescriptionPickerBox: some View {
         VStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(MedMargTheme.lightTeal)
-                    .frame(width: 56, height: 56)
-                Image(systemName: "camera.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(MedMargTheme.primaryTeal)
+            if let img = selectedImage {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 160)
+                    .cornerRadius(10)
+            } else {
+                ZStack {
+                    Circle()
+                        .fill(MedMargTheme.lightTeal)
+                        .frame(width: 56, height: 56)
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 24))
+                        .foregroundColor(MedMargTheme.primaryTeal)
+                }
             }
 
-            Text("Take Photo or Upload Prescription")
+            Text(selectedImage == nil ? "Take Photo or Upload Test Slip" : "Image Attached")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(MedMargTheme.slate900)
 
-            Text("Supports JPG, PNG or PDF (Max 10MB)")
+            Text("Supports JPG or PNG from Camera or Photo Library")
                 .font(.system(size: 11))
                 .foregroundColor(MedMargTheme.slate500)
 
             HStack(spacing: 10) {
-                Button(action: {}) {
+                Button(action: { showCameraPicker = true }) {
                     HStack(spacing: 4) {
                         Image(systemName: "camera")
                         Text("Capture Photo")
@@ -112,7 +141,7 @@ struct CareSeekerPrescriptionModal: View {
                     .cornerRadius(8)
                 }
 
-                Button(action: {}) {
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                     HStack(spacing: 4) {
                         Image(systemName: "photo.on.rectangle")
                         Text("Gallery")
@@ -142,12 +171,12 @@ struct CareSeekerPrescriptionModal: View {
     // ==========================================
     private var contactDetailsForm: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Care Seeker Contact Details")
+            Text("Contact Details")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(MedMargTheme.slate900)
 
             VStack(spacing: 10) {
-                TextField("Patient Full Name", text: $careSeekerName)
+                TextField("Full Name", text: $careSeekerName)
                     .padding(10)
                     .background(MedMargTheme.slate50)
                     .cornerRadius(8)
@@ -158,12 +187,12 @@ struct CareSeekerPrescriptionModal: View {
                     .background(MedMargTheme.slate50)
                     .cornerRadius(8)
 
-                TextField("Delivery / Collection Address", text: $address)
+                TextField("Home Sample Collection Address", text: $address)
                     .padding(10)
                     .background(MedMargTheme.slate50)
                     .cornerRadius(8)
 
-                TextField("Any doctor instructions or specific test names", text: $notes)
+                TextField("Optional test names or preferred slot", text: $notes)
                     .padding(10)
                     .background(MedMargTheme.slate50)
                     .cornerRadius(8)
@@ -181,7 +210,7 @@ struct CareSeekerPrescriptionModal: View {
     private var submitCTAButton: some View {
         Button(action: {
             isSubmitting = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 isSubmitting = false
                 isUploaded = true
             }
@@ -190,7 +219,7 @@ struct CareSeekerPrescriptionModal: View {
                 if isSubmitting {
                     ProgressView().tint(.white)
                 }
-                Text(isSubmitting ? "Uploading..." : "Submit Prescription for Pharmacist Review")
+                Text(isSubmitting ? "Submitting..." : "Submit Booking Request")
                     .font(.system(size: 14, weight: .bold))
             }
             .frame(maxWidth: .infinity)
@@ -213,11 +242,11 @@ struct CareSeekerPrescriptionModal: View {
             }
             .padding(.top, 20)
 
-            Text("Prescription Uploaded Successfully!")
+            Text("Request Submitted Successfully!")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundColor(MedMargTheme.slate900)
 
-            Text("Our medical team is reviewing your prescription. You will receive a call within 15 minutes at \(phone) with your test recommendations and doorstep phlebotomy schedule.")
+            Text("Our booking support team has received your lab test slip and will contact you to help confirm your catalog selection and home sample collection slot.")
                 .font(.system(size: 12))
                 .foregroundColor(MedMargTheme.slate500)
                 .multilineTextAlignment(.center)

@@ -284,7 +284,7 @@ struct CareSeekerHomeView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text("Smart Device & Health Vitals")
+                            Text("Apple Health Vitals")
                                 .font(.system(size: 14, weight: .black))
                                 .foregroundColor(MedMargTheme.slate900)
                             Circle()
@@ -292,7 +292,7 @@ struct CareSeekerHomeView: View {
                                 .frame(width: 7, height: 7)
                         }
 
-                        Text(healthKit.isAuthorized ? "Live Sync from Apple Health & Smart Monitors" : "Connect Apple Watch / Health App")
+                        Text(healthKit.isAuthorized ? (healthKit.hasAnySyncedData ? "Live data synced from Apple Health" : "Connected • No Apple Health records yet") : "Connect Apple Health to view your live data")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(MedMargTheme.slate500)
                     }
@@ -310,10 +310,10 @@ struct CareSeekerHomeView: View {
                     }
                 }) {
                     HStack(spacing: 4) {
-                        Image(systemName: healthKit.isSyncing ? "arrow.triangle.2.circlepath" : "antenna.radiowaves.left.and.right")
+                        Image(systemName: healthKit.isSyncing ? "arrow.triangle.2.circlepath" : "heart.text.square")
                             .font(.system(size: 10, weight: .bold))
                             .rotationEffect(.degrees(healthKit.isSyncing ? 360 : 0))
-                        Text(healthKit.isAuthorized ? "Synced" : "Sync Now")
+                        Text(healthKit.isAuthorized ? "Refresh" : "Connect")
                             .font(.system(size: 10, weight: .bold))
                     }
                     .foregroundColor(MedMargTheme.primaryTeal)
@@ -324,62 +324,88 @@ struct CareSeekerHomeView: View {
                 }
             }
 
-            // 4 Key Biomarkers Grid (Heart Rate, SpO2, Blood Pressure, Blood Glucose)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                vitalSummaryCard(
-                    title: "Heart Rate",
-                    value: "\(Int(healthKit.heartRate))",
-                    unit: "BPM",
-                    status: "Synced",
-                    icon: "heart.fill",
-                    color: .red
-                )
+            if healthKit.isAuthorized {
+                // 4 Key Apple Health Metrics Grid (Shown ONLY after user grants Apple Health consent)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    vitalSummaryCard(
+                        title: "Heart Rate",
+                        value: healthKit.heartRate.map { "\(Int($0))" } ?? "--",
+                        unit: "BPM",
+                        status: healthKit.heartRate != nil ? "Apple Health" : "No data",
+                        icon: "heart.fill",
+                        color: .red
+                    )
 
-                vitalSummaryCard(
-                    title: "Blood Oxygen",
-                    value: String(format: "%.1f", healthKit.bloodOxygen),
-                    unit: "SpO2 %",
-                    status: "Synced",
-                    icon: "lungs.fill",
-                    color: Color(red: 0.05, green: 0.55, blue: 0.95)
-                )
+                    vitalSummaryCard(
+                        title: "Blood Oxygen",
+                        value: healthKit.bloodOxygen.map { String(format: "%.1f", $0) } ?? "--",
+                        unit: "SpO2 %",
+                        status: healthKit.bloodOxygen != nil ? "Apple Health" : "No data",
+                        icon: "lungs.fill",
+                        color: Color(red: 0.05, green: 0.55, blue: 0.95)
+                    )
 
-                vitalSummaryCard(
-                    title: "Blood Pressure",
-                    value: "\(Int(healthKit.systolicBP))/\(Int(healthKit.diastolicBP))",
-                    unit: "mmHg",
-                    status: "Synced",
-                    icon: "gauge.with.needle",
-                    color: Color(red: 0.55, green: 0.25, blue: 0.85)
-                )
+                    vitalSummaryCard(
+                        title: "Blood Pressure",
+                        value: (healthKit.systolicBP != nil && healthKit.diastolicBP != nil) ? "\(Int(healthKit.systolicBP!))/\(Int(healthKit.diastolicBP!))" : "--",
+                        unit: "mmHg",
+                        status: (healthKit.systolicBP != nil && healthKit.diastolicBP != nil) ? "Apple Health" : "No data",
+                        icon: "gauge.with.needle",
+                        color: Color(red: 0.55, green: 0.25, blue: 0.85)
+                    )
 
-                vitalSummaryCard(
-                    title: "Blood Glucose",
-                    value: "\(Int(healthKit.bloodGlucose))",
-                    unit: "mg/dL",
-                    status: "Synced",
-                    icon: "drop.fill",
-                    color: Color(red: 0.95, green: 0.55, blue: 0.1)
-                )
-            }
-
-            // View Detailed Trends & History Button
-            Button(action: {
-                withAnimation {
-                    selectedTab = 2 // Tab 2 is CareSeekerVitalsView
+                    vitalSummaryCard(
+                        title: "Blood Glucose",
+                        value: healthKit.bloodGlucose.map { "\(Int($0))" } ?? "--",
+                        unit: "mg/dL",
+                        status: healthKit.bloodGlucose != nil ? "Apple Health" : "No data",
+                        icon: "drop.fill",
+                        color: Color(red: 0.95, green: 0.55, blue: 0.1)
+                    )
                 }
-            }) {
-                HStack(spacing: 6) {
-                    Text("View Detailed Vitals History & Trends")
-                        .font(.system(size: 11, weight: .bold))
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 10, weight: .bold))
+
+                // View Detailed Apple Health History Button
+                Button(action: {
+                    withAnimation {
+                        selectedTab = 2 // Tab 2 is CareSeekerVitalsView
+                    }
+                }) {
+                    HStack(spacing: 6) {
+                        Text("View Apple Health Records & History")
+                            .font(.system(size: 11, weight: .bold))
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundColor(MedMargTheme.primaryTeal)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(MedMargTheme.slate50)
+                    .cornerRadius(10)
                 }
-                .foregroundColor(MedMargTheme.primaryTeal)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(MedMargTheme.slate50)
-                .cornerRadius(10)
+            } else {
+                // Before Apple Health consent: clean prompt only (zero metric placeholders)
+                Button(action: {
+                    healthKit.requestAuthorization { success in
+                        if success {
+                            healthKit.fetchAllVitalsFromAppleHealth()
+                        }
+                    }
+                }) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "heart.text.square.fill")
+                            .font(.system(size: 15))
+                        Text("Connect Apple Health to View Live Data")
+                            .font(.system(size: 12, weight: .bold))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .background(MedMargTheme.primaryTeal)
+                    .cornerRadius(12)
+                }
             }
         }
         .padding(14)

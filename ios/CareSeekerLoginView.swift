@@ -481,7 +481,7 @@ struct CareSeekerLoginView: View {
                                 .font(.system(size: 20, weight: .black, design: .rounded))
                                 .foregroundColor(MedMargTheme.slate900)
 
-                            Text("Sign up to book diagnostic tests, track live sample collection & access certified lab reports.")
+                            Text("Sign up to book doorstep sample collection, track phlebotomists & view your partner lab reports.")
                                 .font(.system(size: 12))
                                 .foregroundColor(MedMargTheme.slate500)
                                 .multilineTextAlignment(.center)

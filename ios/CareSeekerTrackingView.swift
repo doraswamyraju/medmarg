@@ -102,7 +102,7 @@ struct CareSeekerTrackingView: View {
             OrderStep(key: "ASSIGNED", label: "Phlebotomist Assigned", desc: phleboDisplay, done: isAssigned),
             OrderStep(key: "ENROUTE", label: "Enroute to Doorstep", desc: isEnroute ? (currentOrder.eta.isEmpty ? "On the way" : "ETA: \(currentOrder.eta)") : "Dispatches at scheduled slot", done: isEnroute),
             OrderStep(key: "SAMPLE_COLLECTED", label: "Sample Collected", desc: "Barcoded vacutainers", done: isCollected),
-            OrderStep(key: "IN_LAB", label: "Processing in Lab", desc: "NABL Certified Hub", done: isInLab),
+            OrderStep(key: "IN_LAB", label: "Processing in Lab", desc: "Partner Processing Lab", done: isInLab),
             OrderStep(key: "COMPLETED", label: "Report Generated", desc: "PDF in Health Vault", done: isCompleted)
         ]
     }

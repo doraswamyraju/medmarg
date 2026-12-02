@@ -40,7 +40,7 @@ struct CareSeekerCartDrawer: View {
             LabOptionTotal(
                 id: "medmarg_suggested",
                 name: "MedMarg Direct (Best Value)",
-                subtitle: "Certified Regional Hub • Fastest Dispatch",
+                subtitle: "Partner Regional Lab • Fast Dispatch",
                 badge: "RECOMMENDED",
                 totalPrice: baseTotal,
                 totalMrp: max(baseMrp, Int(Double(baseTotal) * 1.6)),
@@ -51,8 +51,8 @@ struct CareSeekerCartDrawer: View {
             LabOptionTotal(
                 id: "thyrocare",
                 name: "Thyrocare Technologies",
-                subtitle: "NABL & CAP Accredited Central Processing Hub",
-                badge: "NABL ACCREDITED",
+                subtitle: "Partner Central Processing Laboratory",
+                badge: "PARTNER LAB",
                 totalPrice: Int(Double(baseTotal) * 1.05),
                 totalMrp: max(baseMrp, Int(Double(baseTotal) * 1.7)),
                 totalSavings: max(0, max(baseMrp, Int(Double(baseTotal) * 1.7)) - Int(Double(baseTotal) * 1.05)),
@@ -409,7 +409,7 @@ struct CareSeekerCartDrawer: View {
                 }
 
                 HStack {
-                    Text("MedMarg NABL Discount")
+                    Text("MedMarg Partner Discount")
                         .font(.system(size: 12))
                         .foregroundColor(Color.green)
                     Spacer()

@@ -12,12 +12,12 @@ struct AgentPreCollectionVitalsSheet: View {
     let onVitalsRecorded: (PhleboVitalsRecord) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    @State private var systolic: String = "120"
-    @State private var diastolic: String = "80"
-    @State private var pulse: String = "74"
-    @State private var spo2: String = "98"
+    @State private var systolic: String = ""
+    @State private var diastolic: String = ""
+    @State private var pulse: String = ""
+    @State private var spo2: String = ""
     @State private var bloodSugar: String = ""
-    @State private var bodyTemp: String = "98.4"
+    @State private var bodyTemp: String = ""
     @State private var clinicalNotes: String = ""
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String? = nil
@@ -41,7 +41,7 @@ struct AgentPreCollectionVitalsSheet: View {
                             Text(order.effectivePatientName.capitalized)
                                 .font(.system(size: 16, weight: .black))
                                 .foregroundColor(MedMargTheme.slate900)
-                            Text("Pre-Sample Clinical Baseline Assessment")
+                            Text("Pre-Sample Collection Vital Log")
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundColor(MedMargTheme.slate500)
                         }

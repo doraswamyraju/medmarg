@@ -71,7 +71,7 @@ struct CareSeekerUniversalItemSheet: View {
                 .foregroundColor(.white)
                 .lineLimit(3)
 
-            Text("100% NABL Accredited Pathology Processing • Free Home Phlebotomy")
+            Text("Partner Laboratory Processing • Convenient Home Sample Collection")
                 .font(.system(size: 11))
                 .foregroundColor(MedMargTheme.emeraldLight)
         }
@@ -131,7 +131,7 @@ struct CareSeekerUniversalItemSheet: View {
 
             VStack(spacing: 8) {
                 labPriceRow(labName: "MedMarg Direct (Best Value)", price: item.price, mrp: item.mrp > 0 ? item.mrp : Int(Double(item.price) * 1.6), badge: "SUGGESTED")
-                labPriceRow(labName: "Thyrocare Technologies", price: Int(Double(item.price) * 1.05), mrp: item.mrp > 0 ? item.mrp : Int(Double(item.price) * 1.6), badge: "NABL")
+                labPriceRow(labName: "Thyrocare Technologies", price: Int(Double(item.price) * 1.05), mrp: item.mrp > 0 ? item.mrp : Int(Double(item.price) * 1.6), badge: "PARTNER")
                 labPriceRow(labName: "Dr. Lal PathLabs", price: Int(Double(item.price) * 1.15), mrp: item.mrp > 0 ? item.mrp : Int(Double(item.price) * 1.6), badge: "PREMIUM")
             }
         }
@@ -185,7 +185,7 @@ struct CareSeekerUniversalItemSheet: View {
                     .foregroundColor(MedMargTheme.slate700)
                     .lineSpacing(3)
             } else {
-                Text("Comprehensive pathology evaluation processed in NABL accredited ISO 15189 certified diagnostic hub with double doctor verification.")
+                Text("Laboratory sample collected at your doorstep and processed by your selected partner laboratory.")
                     .font(.system(size: 11))
                     .foregroundColor(MedMargTheme.slate700)
             }

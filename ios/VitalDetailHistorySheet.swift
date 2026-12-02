@@ -1,7 +1,9 @@
 import SwiftUI
 
 // =========================================================================
-// 📈 VITAL DETAIL & HISTORICAL TIMELINE ANALYTICS SHEET
+// 📈 APPLE HEALTH HISTORICAL RECORDS SHEET (100% TRANSPARENT LIVE DATA)
+// Dynamically updates Average, Min, Max, Chart & Records across 24H / 7D / 30D
+// directly from Apple HealthKit statistics & samples.
 // =========================================================================
 
 struct VitalDetailHistorySheet: View {
@@ -12,63 +14,122 @@ struct VitalDetailHistorySheet: View {
     @Environment(\.presentationMode) var presentationMode
 
     @State private var selectedRange: VitalTimeRange = .week7d
-    @State private var samples: [HistoricalVitalSample] = []
+    @State private var summary: VitalHistorySummary? = nil
     @State private var isLoading: Bool = true
     @State private var showLogModal: Bool = false
 
-    var currentValue: String {
+    private var isPeriodAggregatedMetric: Bool {
+        vitalKey == "STEPS" || vitalKey == "SLEEP"
+    }
+
+    /// Top headline number:
+    /// - For Steps: Total steps in the selected 24H / 7D / 30D window (transparently labeled!)
+    /// - For Sleep: Average nightly sleep in 7D/30D, or last night's sleep in 24H
+    /// - For Point Metrics (HR, SpO2, BP, Glucose, Temp): Latest Apple Health reading with exact source & timestamp
+    var headlineLabel: String {
         switch vitalKey {
-        case "HEART_RATE": return "\(Int(healthKit.heartRate))"
-        case "RESTING_PULSE": return "\(Int(healthKit.restingHeartRate))"
-        case "SPO2": return String(format: "%.1f", healthKit.bloodOxygen)
-        case "BP": return "\(Int(healthKit.systolicBP))/\(Int(healthKit.diastolicBP))"
-        case "GLUCOSE": return "\(Int(healthKit.bloodGlucose))"
-        case "STEPS": return "\(healthKit.stepCount)"
-        case "TEMP": return String(format: "%.1f", healthKit.bodyTemperature)
-        case "RESPIRATORY": return "\(Int(healthKit.respiratoryRate))"
+        case "STEPS":
+            return selectedRange == .day24h ? "Total Steps (Last 24 Hours)" : "Total Steps (\(selectedRange.rawValue))"
+        case "SLEEP":
+            return selectedRange == .day24h ? "Sleep (Last 24 Hours)" : "Average Nightly Sleep (\(selectedRange.rawValue))"
+        default:
+            return "Latest Apple Health Reading"
+        }
+    }
+
+    var headlineValue: String {
+        if vitalKey == "STEPS" {
+            if let s = summary, !s.logSamples.isEmpty {
+                let total = Int(s.logSamples.reduce(0.0) { $0 + $1.value })
+                return "\(total)"
+            }
+            return healthKit.stepCount.map { "\($0)" } ?? "--"
+        }
+        if vitalKey == "SLEEP" {
+            if let avg = summary?.average {
+                return String(format: "%.1f", avg)
+            }
+            return healthKit.sleepHours.map { String(format: "%.1f", $0) } ?? "--"
+        }
+
+        switch vitalKey {
+        case "HEART_RATE": return healthKit.heartRate.map { "\(Int($0))" } ?? "--"
+        case "RESTING_PULSE": return healthKit.restingHeartRate.map { "\(Int($0))" } ?? "--"
+        case "SPO2": return healthKit.bloodOxygen.map { String(format: "%.1f", $0) } ?? "--"
+        case "BP":
+            if let sys = healthKit.systolicBP, let dia = healthKit.diastolicBP {
+                return "\(Int(sys))/\(Int(dia))"
+            }
+            return "--"
+        case "GLUCOSE": return healthKit.bloodGlucose.map { "\(Int($0))" } ?? "--"
+        case "TEMP": return healthKit.bodyTemperature.map { String(format: "%.1f", $0) } ?? "--"
+        case "RESPIRATORY": return healthKit.respiratoryRate.map { "\(Int($0))" } ?? "--"
         default: return "--"
         }
     }
 
     var averageValue: String {
-        guard !samples.isEmpty else { return "--" }
-        let avg = samples.reduce(0.0) { $0 + $1.value } / Double(samples.count)
-        return String(format: "%.1f", avg)
+        guard let avg = summary?.average else { return "--" }
+        return vitalKey == "STEPS" ? "\(Int(round(avg)))" : String(format: "%.1f", avg)
     }
 
     var minValue: String {
-        guard !samples.isEmpty else { return "--" }
-        let minVal = samples.map(\.value).min() ?? 0
-        return String(format: "%.1f", minVal)
+        guard let minVal = summary?.minimum else { return "--" }
+        return vitalKey == "STEPS" ? "\(Int(round(minVal)))" : String(format: "%.1f", minVal)
     }
 
     var maxValue: String {
-        guard !samples.isEmpty else { return "--" }
-        let maxVal = samples.map(\.value).max() ?? 0
-        return String(format: "%.1f", maxVal)
+        guard let maxVal = summary?.maximum else { return "--" }
+        return vitalKey == "STEPS" ? "\(Int(round(maxVal)))" : String(format: "%.1f", maxVal)
+    }
+
+    private var avgLabel: String {
+        if vitalKey == "STEPS" { return selectedRange == .day24h ? "HOURLY AVG" : "DAILY AVG" }
+        if vitalKey == "SLEEP" { return "NIGHTLY AVG" }
+        return "AVERAGE"
+    }
+
+    private var minLabel: String {
+        if vitalKey == "STEPS" { return selectedRange == .day24h ? "MIN / HR" : "MIN / DAY" }
+        if vitalKey == "SLEEP" { return "SHORTEST" }
+        return "MINIMUM"
+    }
+
+    private var maxLabel: String {
+        if vitalKey == "STEPS" { return selectedRange == .day24h ? "MAX / HR" : "MAX / DAY" }
+        if vitalKey == "SLEEP" { return "LONGEST" }
+        return "MAXIMUM"
+    }
+
+    private var chartSamples: [HistoricalVitalSample] {
+        summary?.chartSamples ?? []
+    }
+
+    private var logSamples: [HistoricalVitalSample] {
+        summary?.logSamples ?? []
     }
 
     var body: some View {
         NavigationView {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 20) {
-                    
-                    // 1. Vital Highlight Header
+
+                    // 1. Metric Header (Transparently shows Apple Health source & timestamp)
                     vitalHeaderCard
 
                     // 2. Time Range Switcher (24H, 7D, 30D)
                     timeRangeSelector
 
-                    // 3. KPI Summary Cards (Current, Avg, Min, Max)
+                    // 3. True Full-Period KPI Summary Cards (Recalculated for full 24H / 7D / 30D window)
                     kpiSummaryGrid
 
-                    // 4. Interactive Trend Graph
+                    // 4. Apple Health History Graph
                     trendGraphSection
 
                     // 5. Medical Disclaimer
                     detailDisclaimerCard
 
-                    // 6. Detailed Chronological Sample Log
+                    // 6. Chronological Apple Health Records
                     historicalSampleLogSection
 
                     Spacer().frame(height: 30)
@@ -84,13 +145,15 @@ struct VitalDetailHistorySheet: View {
                 trailing: Button(action: { showLogModal = true }) {
                     HStack(spacing: 4) {
                         Image(systemName: "plus")
-                        Text("Log")
+                        Text("Add")
                     }
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(MedMargTheme.primaryTeal)
                 }
             )
-            .sheet(isPresented: $showLogModal) {
+            .sheet(isPresented: $showLogModal, onDismiss: {
+                loadHistory()
+            }) {
                 ManualVitalEntrySheet(healthKit: healthKit)
             }
             .onAppear {
@@ -103,7 +166,7 @@ struct VitalDetailHistorySheet: View {
     }
 
     // ==========================================
-    // 🩺 1. VITAL HEADER CARD
+    // 🩺 1. METRIC HEADER CARD
     // ==========================================
     private var vitalHeaderCard: some View {
         HStack(spacing: 16) {
@@ -117,8 +180,12 @@ struct VitalDetailHistorySheet: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
+                Text(headlineLabel.uppercased())
+                    .font(.system(size: 9, weight: .black))
+                    .foregroundColor(MedMargTheme.primaryTeal)
+
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
-                    Text(currentValue)
+                    Text(headlineValue)
                         .font(.system(size: 32, weight: .black, design: .rounded))
                         .foregroundColor(MedMargTheme.slate900)
                     Text(profile.unit)
@@ -126,14 +193,21 @@ struct VitalDetailHistorySheet: View {
                         .foregroundColor(MedMargTheme.slate500)
                 }
 
-                Text("Target: \(profile.clinicalTarget)")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(MedMargTheme.accentEmerald)
-
-                Text(profile.description)
-                    .font(.system(size: 11))
-                    .foregroundColor(MedMargTheme.slate500)
-                    .lineLimit(2)
+                if let src = summary?.latestSource, let dt = summary?.latestDate {
+                    HStack(spacing: 4) {
+                        Image(systemName: "heart.text.square.fill")
+                            .font(.system(size: 10))
+                            .foregroundColor(.red)
+                        Text("Source: \(src) • \(dt, style: .date) \(dt, style: .time)")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(MedMargTheme.slate500)
+                            .lineLimit(2)
+                    }
+                } else {
+                    Text("Synced directly from Apple Health")
+                        .font(.system(size: 11))
+                        .foregroundColor(MedMargTheme.slate500)
+                }
             }
 
             Spacer()
@@ -170,20 +244,20 @@ struct VitalDetailHistorySheet: View {
     }
 
     // ==========================================
-    // 📊 3. KPI SUMMARY GRID
+    // 📊 3. TRUE FULL-PERIOD SUMMARY GRID
     // ==========================================
     private var kpiSummaryGrid: some View {
         HStack(spacing: 10) {
-            kpiCard(title: "AVERAGE", value: averageValue, color: MedMargTheme.primaryTeal)
-            kpiCard(title: "MINIMUM", value: minValue, color: Color.blue)
-            kpiCard(title: "MAXIMUM", value: maxValue, color: Color.orange)
+            kpiCard(title: avgLabel, value: averageValue, color: MedMargTheme.primaryTeal)
+            kpiCard(title: minLabel, value: minValue, color: Color.blue)
+            kpiCard(title: maxLabel, value: maxValue, color: Color.orange)
         }
     }
 
     private func kpiCard(title: String, value: String, color: Color) -> some View {
         VStack(spacing: 4) {
             Text(title)
-                .font(.system(size: 10, weight: .heavy))
+                .font(.system(size: 9, weight: .heavy))
                 .foregroundColor(MedMargTheme.slate500)
             HStack(alignment: .lastTextBaseline, spacing: 2) {
                 Text(value)
@@ -202,16 +276,16 @@ struct VitalDetailHistorySheet: View {
     }
 
     // ==========================================
-    // 📈 4. INTERACTIVE TREND GRAPH
+    // 📈 4. HISTORY GRAPH
     // ==========================================
     private var trendGraphSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Telemetry Trend (\(selectedRange.rawValue))")
+                Text("Apple Health History (\(selectedRange.rawValue))")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(MedMargTheme.slate900)
                 Spacer()
-                Text("\(samples.count) Data Points")
+                Text("\(summary?.totalCount ?? 0) \(isPeriodAggregatedMetric ? (selectedRange == .day24h && vitalKey == "STEPS" ? "Hours" : "Days") : "Readings")")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(MedMargTheme.slate500)
             }
@@ -219,27 +293,28 @@ struct VitalDetailHistorySheet: View {
             if isLoading {
                 HStack {
                     Spacer()
-                    ProgressView("Querying Apple Health...")
+                    ProgressView("Reading Apple Health...")
                     Spacer()
                 }
                 .frame(height: 140)
-            } else if samples.isEmpty {
+            } else if chartSamples.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: "waveform.path.ecg")
+                    Image(systemName: "heart.text.square")
                         .font(.system(size: 28))
-                        .foregroundColor(MedMargTheme.slate500)
-                    Text("No sensor readings in this time window.")
+                        .foregroundColor(MedMargTheme.slate400)
+                    Text(healthKit.isAuthorized ? "No Apple Health records found in this time range." : "Connect Apple Health to view your recorded history.")
                         .font(.system(size: 12))
                         .foregroundColor(MedMargTheme.slate500)
+                        .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 140)
             } else {
-                // Interactive Bar/Trend Visualizer
-                HStack(alignment: .bottom, spacing: 6) {
-                    let maxSampleVal = max(1.0, samples.map(\.value).max() ?? 100.0)
+                let displayedBars = Array(chartSamples.prefix(15).reversed())
+                let maxSampleVal = max(1.0, displayedBars.map(\.value).max() ?? 100.0)
 
-                    ForEach(samples.prefix(16).reversed()) { sample in
+                HStack(alignment: .bottom, spacing: 5) {
+                    ForEach(displayedBars) { sample in
                         VStack(spacing: 4) {
                             RoundedRectangle(cornerRadius: 4)
                                 .fill(
@@ -249,11 +324,13 @@ struct VitalDetailHistorySheet: View {
                                         endPoint: .bottom
                                     )
                                 )
-                                .frame(height: max(16, CGFloat(sample.value / maxSampleVal) * 110))
+                                .frame(height: max(14, CGFloat(sample.value / maxSampleVal) * 105))
 
-                            Text(sample.formattedTime.prefix(5))
+                            Text(sample.chartAxisLabel)
                                 .font(.system(size: 8, weight: .bold))
                                 .foregroundColor(MedMargTheme.slate500)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -277,8 +354,8 @@ struct VitalDetailHistorySheet: View {
                 .foregroundColor(MedMargTheme.primaryTeal)
                 .font(.system(size: 14))
                 .padding(.top, 2)
-            
-            Text("Disclaimer: Health metrics shown are synced from Apple Health or logged during doorstep phlebotomy visits for personal tracking. MedMarg does not provide medical diagnoses or clinical advice. Consult a healthcare provider before making medical decisions.")
+
+            Text("Disclaimer: Records shown here are read directly from Apple Health for personal wellness tracking only. MedMarg does not provide medical diagnoses, predictions, or advice. Always consult a qualified doctor before making any medical decisions.")
                 .font(.system(size: 11))
                 .foregroundColor(MedMargTheme.slate600)
                 .fixedSize(horizontal: false, vertical: true)
@@ -291,68 +368,73 @@ struct VitalDetailHistorySheet: View {
     }
 
     // ==========================================
-    // 📋 6. CHRONOLOGICAL SAMPLE LOG
+    // 📋 6. CHRONOLOGICAL APPLE HEALTH LOG
     // ==========================================
     private var historicalSampleLogSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Recorded Historical Samples (\(samples.count))")
+            Text(isPeriodAggregatedMetric
+                 ? "Apple Health \(selectedRange == .day24h && vitalKey == "STEPS" ? "Hourly" : "Daily") Totals (\(logSamples.count))"
+                 : "Recent Apple Health Records (Showing \(logSamples.count) of \(summary?.totalCount ?? logSamples.count))")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(MedMargTheme.slate900)
 
-            ForEach(samples) { sample in
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("\(sample.formattedTime)")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(MedMargTheme.slate900)
-                            Text("• \(sample.formattedDate)")
-                                .font(.system(size: 11))
-                                .foregroundColor(MedMargTheme.slate500)
+            if logSamples.isEmpty && !isLoading {
+                Text("No records available for the selected period.")
+                    .font(.system(size: 12))
+                    .foregroundColor(MedMargTheme.slate500)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white)
+                    .cornerRadius(12)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(MedMargTheme.slate200, lineWidth: 1))
+            } else {
+                ForEach(logSamples) { sample in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(sample.isDailyBucket ? sample.formattedDate : sample.formattedTime)
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(MedMargTheme.slate900)
+                                if !sample.isDailyBucket {
+                                    Text("• \(sample.formattedDate)")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(MedMargTheme.slate500)
+                                }
+                            }
+
+                            HStack(spacing: 4) {
+                                Image(systemName: "heart.text.square")
+                                    .font(.system(size: 10))
+                                Text(sample.sourceName)
+                                    .font(.system(size: 10, weight: .medium))
+                            }
+                            .foregroundColor(MedMargTheme.slate500)
                         }
 
-                        HStack(spacing: 4) {
-                            Image(systemName: "applewatch")
-                                .font(.system(size: 10))
-                            Text(sample.sourceName)
-                                .font(.system(size: 10, weight: .medium))
-                        }
-                        .foregroundColor(MedMargTheme.slate500)
-                    }
+                        Spacer()
 
-                    Spacer()
-
-                    VStack(alignment: .trailing, spacing: 2) {
                         HStack(alignment: .lastTextBaseline, spacing: 3) {
-                            Text(String(format: "%.1f", sample.value))
+                            Text(vitalKey == "STEPS" ? "\(Int(round(sample.value)))" : String(format: "%.1f", sample.value))
                                 .font(.system(size: 16, weight: .black, design: .rounded))
                                 .foregroundColor(MedMargTheme.slate900)
                             Text(sample.unit)
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(MedMargTheme.slate500)
                         }
-
-                        Text(sample.classification)
-                            .font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(MedMargTheme.lightTeal)
-                            .foregroundColor(MedMargTheme.primaryTeal)
-                            .cornerRadius(4)
                     }
+                    .padding(12)
+                    .background(Color.white)
+                    .cornerRadius(12)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(MedMargTheme.slate200, lineWidth: 1))
                 }
-                .padding(12)
-                .background(Color.white)
-                .cornerRadius(12)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(MedMargTheme.slate200, lineWidth: 1))
             }
         }
     }
 
     private func loadHistory() {
         isLoading = true
-        healthKit.fetchHistoricalSamples(vitalKey: vitalKey, timeRange: selectedRange) { loaded in
-            self.samples = loaded
+        healthKit.fetchHistoricalSummary(vitalKey: vitalKey, timeRange: selectedRange) { loaded in
+            self.summary = loaded
             self.isLoading = false
         }
     }

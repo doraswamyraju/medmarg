@@ -315,42 +315,13 @@ struct SidebarView: View {
 
     private var patientAccordionModules: some View {
         Group {
-            accordionTab(index: 0, icon: "house.fill", title: "Home", subTabs: [
-                (0, "Healthcare Hub"),
-                (1, "Curated Plans"),
-                (2, "Offers Zone")
-            ])
-            accordionTab(index: 1, icon: "flask.fill", title: "Labs & Tests Matrix", subTabs: [
-                (0, "All 913+ Tests"),
-                (1, "Full Body Packages"),
-                (2, "Diagnostic Profiles"),
-                (3, "Individual Tests")
-            ])
-            accordionTab(index: 2, icon: "heart.fill", title: "Apple Health Vitals", subTabs: [
-                (0, "Live Telemetry"),
-                (1, "Historical Analytics"),
-                (2, "Correlated Tests")
-            ])
-            accordionTab(index: 3, icon: "location.fill.viewfinder", title: "Live Tracking Radar", subTabs: [
-                (0, "Phlebotomist GPS"),
-                (1, "Doorstep OTP"),
-                (2, "Cold-Chain IoT (3.8°C)")
-            ])
-            accordionTab(index: 4, icon: "doc.text.fill", title: "Digital Health Vault", subTabs: [
-                (0, "NABL PDF Reports"),
-                (1, "Biomarker Progression"),
-                (2, "Google Drive Sync")
-            ])
-            accordionTab(index: 5, icon: "gift.fill", title: "Refer & Corporate", subTabs: [
-                (0, "Refer & Earn ₹200"),
-                (1, "Corporate Wellness"),
-                (2, "Staff Health Roster")
-            ])
-            accordionTab(index: 6, icon: "person.crop.circle.fill", title: "Care Seeker Profile", subTabs: [
-                (0, "ABHA Digital ID"),
-                (1, "Linked Family"),
-                (2, "Saved Addresses")
-            ])
+            accordionTab(index: 0, icon: "house.fill", title: "Home", subTabs: [])
+            accordionTab(index: 1, icon: "flask.fill", title: "Tests & Packages", subTabs: [])
+            accordionTab(index: 2, icon: "heart.fill", title: "Apple Health", subTabs: [])
+            accordionTab(index: 3, icon: "location.fill.viewfinder", title: "Track Sample", subTabs: [])
+            accordionTab(index: 7, icon: "bag.fill", title: "Orders", subTabs: [])
+            accordionTab(index: 4, icon: "doc.text.fill", title: "Lab Reports", subTabs: [])
+            accordionTab(index: 5, icon: "gift.fill", title: "Refer & Earn", subTabs: [])
         }
     }
 
@@ -359,16 +330,22 @@ struct SidebarView: View {
         let isExpanded = expandedTabs.contains(index)
 
         return VStack(alignment: .leading, spacing: 2) {
-            // Main Tab Row -> Click to expand/collapse inner options
+            // Main Tab Row -> Navigates immediately if flat, or toggles inner options
             Button(action: {
                 withAnimation(.easeInOut(duration: 0.25)) {
-                    if isExpanded {
-                        expandedTabs.remove(index)
+                    if subTabs.isEmpty {
+                        selectedTab = index
+                        selectedSubTab = 0
+                        showSidebar = false
                     } else {
-                        expandedTabs.insert(index)
+                        if isExpanded {
+                            expandedTabs.remove(index)
+                        } else {
+                            expandedTabs.insert(index)
+                        }
+                        selectedTab = index
+                        selectedSubTab = 0
                     }
-                    selectedTab = index
-                    selectedSubTab = 0
                 }
             }) {
                 HStack(spacing: 12) {

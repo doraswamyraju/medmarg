@@ -1,10 +1,7 @@
 import SwiftUI
 
 // =========================================================================
-// 👤 CARE SEEKER PROFILE, ABHA ID & FAMILY MANAGEMENT VIEW (REDESIGNED)
-// Incorporating Metric Counters, ABDM Health Locker, Family Health Profiles,
-// Phlebotomy Preferences, Security & Doorstep Address Management
-// Matching Agent & Admin Panel Architecture
+// 👤 CARE SEEKER PROFILE & FAMILY MANAGEMENT VIEW
 // =========================================================================
 
 struct FamilyMemberItem: Identifiable, Equatable {
@@ -15,7 +12,6 @@ struct FamilyMemberItem: Identifiable, Equatable {
     var gender: String
     var bloodGroup: String
     var chronicConditions: [String]
-    var abhaId: String
 }
 
 struct SavedAddressItem: Identifiable, Equatable {
@@ -35,11 +31,11 @@ struct CareSeekerProfileView: View {
     @State private var profileName: String
     @State private var phone: String
     @State private var email: String
-    @State private var bloodGroup: String = "O+ (Positive)"
-    @State private var preferredLanguage: String = "Telugu & English"
-    @State private var needleSensitivity: String = "Butterfly 23G (Sensitive)"
-    @State private var emergencyContactName: String = "Sunita Sharma (Spouse)"
-    @State private var emergencyContactPhone: String = "+91 94401 23456"
+    @State private var bloodGroup: String = "Not specified"
+    @State private var preferredLanguage: String = "English"
+    @State private var needleSensitivity: String = "Standard"
+    @State private var emergencyContactName: String = "Not added"
+    @State private var emergencyContactPhone: String = ""
 
     // App Preferences Toggles
     @State private var biometricsEnabled: Bool = true
@@ -49,7 +45,6 @@ struct CareSeekerProfileView: View {
     // Sheets & Dialogs
     @State private var showEditProfileSheet: Bool = false
     @State private var showAddFamilySheet: Bool = false
-    @State private var showAbhaDetailsSheet: Bool = false
     @State private var showLogoutConfirmation: Bool = false
     @State private var showDeleteAccountConfirmation: Bool = false
     @State private var isDeletingAccount: Bool = false
@@ -63,30 +58,19 @@ struct CareSeekerProfileView: View {
     @State private var newFamBlood: String = "O+"
     @State private var newFamCondition: String = "None"
 
-    // ABHA Identity
-    private let abhaNumber: String = "91-4829-1029-4820"
-    private let abhaAddress: String = "rahulsharma@abdm"
+    // Family Members (User-added only)
+    @State private var familyMembers: [FamilyMemberItem] = []
 
-    // Family Members
-    @State private var familyMembers: [FamilyMemberItem] = [
-        FamilyMemberItem(id: "f1", name: "Sunita Sharma", relation: "Spouse", age: 31, gender: "Female", bloodGroup: "B+", chronicConditions: ["Thyroid (Hypothyroidism)"], abhaId: "91-3829-1920-1120"),
-        FamilyMemberItem(id: "f2", name: "Aarav Sharma", relation: "Son", age: 6, gender: "Male", bloodGroup: "O+", chronicConditions: ["Pediatric Care"], abhaId: "91-8839-4410-9921"),
-        FamilyMemberItem(id: "f3", name: "K. Somasekhar Sharma", relation: "Father", age: 64, gender: "Male", bloodGroup: "O+", chronicConditions: ["Type-2 Diabetes", "Hypertension"], abhaId: "91-1192-3349-8812")
-    ]
-
-    // Saved Addresses
-    @State private var savedAddresses: [SavedAddressItem] = [
-        SavedAddressItem(id: "addr_1", label: "Home", address: "Plot 42, Air Bypass Road, Tirupati, AP - 517501", isDefault: true, city: "Tirupati, AP", pincode: "517501"),
-        SavedAddressItem(id: "addr_2", label: "Parents", address: "Door 12-4/A, Gandhi Road, Tirupati, AP - 517502", isDefault: false, city: "Tirupati, AP", pincode: "517502")
-    ]
+    // Saved Addresses (User-added only)
+    @State private var savedAddresses: [SavedAddressItem] = []
 
     init(user: UserProfile, onLogout: @escaping () -> Void, onOpenAddressModal: @escaping () -> Void) {
         self.user = user
         self.onLogout = onLogout
         self.onOpenAddressModal = onOpenAddressModal
-        self._profileName = State(initialValue: user.name.isEmpty ? "Rahul Sharma" : user.name)
-        self._phone = State(initialValue: user.phone.isEmpty ? "+91 98765 43210" : user.phone)
-        self._email = State(initialValue: user.email.isEmpty ? "rahul.sharma@medmarg.com" : user.email)
+        self._profileName = State(initialValue: user.name.isEmpty ? "MedMarg Member" : user.name)
+        self._phone = State(initialValue: user.phone)
+        self._email = State(initialValue: user.email)
     }
 
     var body: some View {
@@ -96,13 +80,10 @@ struct CareSeekerProfileView: View {
                 // 1. Care Seeker Profile Header Card
                 profileHeaderCard
 
-                // 2. Metric Counters Row (Matching Agent / Admin Panels)
+                // 2. Metric Counters Row
                 patientMetricCountersRow
 
-                // 3. ABDM / Ayushman Bharat Digital ID Card
-                abhaDigitalIdCard
-
-                // 4. Health & Phlebotomy Preferences Grid
+                // 3. Sample Collection Preferences Grid
                 healthPreferencesCard
 
                 // 5. Linked Family Members Manager
@@ -149,9 +130,6 @@ struct CareSeekerProfileView: View {
         }
         .sheet(isPresented: $showAddFamilySheet) {
             addFamilyMemberSheet
-        }
-        .sheet(isPresented: $showAbhaDetailsSheet) {
-            abhaLockerDetailSheet
         }
         .alert("Sign Out", isPresented: $showLogoutConfirmation) {
             Button("Cancel", role: .cancel) {}
@@ -206,20 +184,12 @@ struct CareSeekerProfileView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text("VERIFIED CARE SEEKER")
+                        Text("MEDMARG MEMBER")
                             .font(.system(size: 9, weight: .black))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(MedMargTheme.lightTeal)
                             .foregroundColor(MedMargTheme.primaryTeal)
-                            .cornerRadius(4)
-
-                        Text("ABDM READY")
-                            .font(.system(size: 9, weight: .black))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(MedMargTheme.amberLight)
-                            .foregroundColor(MedMargTheme.amberGold)
                             .cornerRadius(4)
                     }
 
@@ -285,24 +255,8 @@ struct CareSeekerProfileView: View {
     private var patientMetricCountersRow: some View {
         HStack(spacing: 10) {
             metricCounterCard(
-                value: "14",
-                label: "Tests Booked",
-                icon: "cross.vial.fill",
-                color: MedMargTheme.primaryTeal,
-                bgColor: MedMargTheme.lightTeal
-            )
-
-            metricCounterCard(
-                value: "12",
-                label: "Lab Reports",
-                icon: "doc.text.fill",
-                color: MedMargTheme.accentEmerald,
-                bgColor: Color(red: 0.90, green: 0.98, blue: 0.94)
-            )
-
-            metricCounterCard(
                 value: "\(familyMembers.count)",
-                label: "Family Linked",
+                label: "Family Members",
                 icon: "person.3.fill",
                 color: Color.blue,
                 bgColor: Color(red: 0.92, green: 0.96, blue: 1.0)
@@ -310,7 +264,7 @@ struct CareSeekerProfileView: View {
 
             metricCounterCard(
                 value: "\(savedAddresses.count)",
-                label: "Addresses",
+                label: "Saved Addresses",
                 icon: "house.fill",
                 color: MedMargTheme.amberGold,
                 bgColor: MedMargTheme.amberLight
@@ -349,96 +303,7 @@ struct CareSeekerProfileView: View {
     }
 
     // ==========================================
-    // 🆔 3. ABHA DIGITAL ID CARD
-    // ==========================================
-    private var abhaDigitalIdCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "building.columns.fill")
-                            .font(.system(size: 11))
-                            .foregroundColor(MedMargTheme.amberGold)
-                        Text("AYUSHMAN BHARAT DIGITAL MISSION")
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundColor(MedMargTheme.amberGold)
-                            .tracking(0.8)
-                    }
-
-                    Text("ABHA Health Locker")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.white)
-
-                    Text("Official Govt. of India Digital Health Passport")
-                        .font(.system(size: 11))
-                        .foregroundColor(MedMargTheme.emeraldLight)
-                }
-
-                Spacer()
-
-                Button(action: { showAbhaDetailsSheet = true }) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(Color.white.opacity(0.15))
-                            .frame(width: 44, height: 44)
-                        Image(systemName: "qrcode")
-                            .font(.system(size: 24))
-                            .foregroundColor(Color.white)
-                    }
-                }
-            }
-
-            Divider().background(Color.white.opacity(0.25))
-
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("ABHA NUMBER")
-                        .font(.system(size: 9, weight: .black))
-                        .foregroundColor(MedMargTheme.lightTeal)
-
-                    HStack(spacing: 6) {
-                        Text(abhaNumber)
-                            .font(.system(size: 14, weight: .black, design: .monospaced))
-                            .foregroundColor(.white)
-
-                        Button(action: {
-                            UIPasteboard.general.string = abhaNumber
-                            showToast("Copied ABHA: \(abhaNumber)")
-                        }) {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 11))
-                                .foregroundColor(MedMargTheme.amberLight)
-                        }
-                    }
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("ABHA ADDRESS")
-                        .font(.system(size: 9, weight: .black))
-                        .foregroundColor(MedMargTheme.lightTeal)
-
-                    Text(abhaAddress)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(MedMargTheme.amberLight)
-                }
-            }
-        }
-        .padding(16)
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.0, green: 0.38, blue: 0.35), MedMargTheme.darkTeal],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .cornerRadius(18)
-        .shadow(color: MedMargTheme.primaryTeal.opacity(0.2), radius: 8, x: 0, y: 3)
-    }
-
-    // ==========================================
-    // 🩺 4. HEALTH PREFERENCES CARD
+    // 🩺 3. SAMPLE COLLECTION PREFERENCES CARD
     // ==========================================
     private var healthPreferencesCard: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -568,7 +433,7 @@ struct CareSeekerProfileView: View {
                         .cornerRadius(4)
                 }
 
-                Text("\(fam.age) yrs • \(fam.gender) • ABHA: \(fam.abhaId)")
+                Text("\(fam.age) yrs • \(fam.gender)")
                     .font(.system(size: 11))
                     .foregroundColor(MedMargTheme.slate500)
 
@@ -722,7 +587,7 @@ struct CareSeekerProfileView: View {
                             Text("Face ID & Biometric Protection")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundColor(MedMargTheme.slate900)
-                            Text("Require authentication to open NABL diagnostic reports")
+                            Text("Require authentication to access reports & account")
                                 .font(.system(size: 10))
                                 .foregroundColor(MedMargTheme.slate500)
                         }
@@ -773,10 +638,10 @@ struct CareSeekerProfileView: View {
 
             // App Version & Disclaimers
             VStack(alignment: .leading, spacing: 4) {
-                Text("MedMarg Universal Diagnostic Care • iOS v2.4.0 (Build 2026)")
+                Text("MedMarg Doorstep Sample Collection • India (iOS v1.0)")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundColor(MedMargTheme.slate500)
-                Text("100% NABL Accredited & ICMR Approved Partner Laboratory Telemetry.")
+                Text("Sample collection booking platform. All lab testing is performed by partner laboratories. Always consult a doctor for medical advice.")
                     .font(.system(size: 9))
                     .foregroundColor(MedMargTheme.slate400)
             }
@@ -975,8 +840,7 @@ struct CareSeekerProfileView: View {
                                 age: Int(newFamAge) ?? 28,
                                 gender: newFamGender,
                                 bloodGroup: newFamBlood,
-                                chronicConditions: [newFamCondition.isEmpty ? "None" : newFamCondition],
-                                abhaId: "91-\(Int.random(in: 1000...9999))-\(Int.random(in: 1000...9999))-\(Int.random(in: 1000...9999))"
+                                chronicConditions: [newFamCondition.isEmpty ? "None" : newFamCondition]
                             ))
                             newFamName = ""
                             showAddFamilySheet = false
@@ -984,76 +848,6 @@ struct CareSeekerProfileView: View {
                         }
                     }
                     .disabled(newFamName.isEmpty)
-                }
-            }
-        }
-    }
-
-    // ==========================================
-    // 🆔 ABHA LOCKER DETAIL SHEET
-    // ==========================================
-    private var abhaLockerDetailSheet: some View {
-        NavigationStack {
-            VStack(spacing: 20) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(Color.white)
-                        .frame(width: 200, height: 200)
-                        .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
-
-                    Image(systemName: "qrcode")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 160, height: 160)
-                        .foregroundColor(MedMargTheme.slate900)
-                }
-                .padding(.top, 20)
-
-                VStack(spacing: 6) {
-                    Text("Ayushman Bharat Health Account (ABHA)")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(MedMargTheme.slate900)
-
-                    Text(abhaNumber)
-                        .font(.system(size: 18, weight: .black, design: .monospaced))
-                        .foregroundColor(MedMargTheme.primaryTeal)
-
-                    Text(abhaAddress)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(MedMargTheme.slate500)
-                }
-
-                Text("Show this QR code at hospitals and diagnostic centers across India to securely link and share your electronic health records (EHR).")
-                    .font(.system(size: 12))
-                    .foregroundColor(MedMargTheme.slate600)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-
-                Spacer()
-
-                Button(action: {
-                    showAbhaDetailsSheet = false
-                    showToast("ABHA Card Saved to Photos")
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.and.arrow.down.fill")
-                        Text("Download Official ABHA Card")
-                            .font(.system(size: 14, weight: .bold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(MedMargTheme.primaryTeal)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 20)
-            }
-            .navigationTitle("ABHA Digital Passport")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { showAbhaDetailsSheet = false }
                 }
             }
         }
