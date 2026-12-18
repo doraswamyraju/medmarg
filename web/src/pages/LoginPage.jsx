@@ -239,6 +239,8 @@ export default function LoginPage({
           avatar: picture || data.user.avatar || data.user.picture || ''
         };
         onLoginSuccess(enrichedUser);
+      } else if (res.status === 403 || (data && data.error)) {
+        setError(data?.error || 'Unable to sign in with this Google account.');
       } else {
         const fallbackG = {
           id: `usr_g_${Date.now()}`,

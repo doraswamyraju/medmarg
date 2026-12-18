@@ -67,6 +67,39 @@ private val apiBaseUrls = listOf(
     "http://127.0.0.1:5080"
 )
 
+private suspend fun resolveGoogleAuthFromBackend(
+    email: String,
+    name: String,
+    googleId: String,
+    phone: String,
+    picture: String? = null
+): Pair<Int, JSONObject>? = withContext(Dispatchers.IO) {
+    for (base in apiBaseUrls) {
+        try {
+            val url = URL("$base/api/v1/auth/google")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.connectTimeout = 6000
+            conn.readTimeout = 6000
+            conn.doOutput = true
+            val body = JSONObject().apply {
+                put("email", email)
+                put("name", name)
+                put("googleId", googleId)
+                put("phone", phone)
+                if (!picture.isNullOrBlank()) put("picture", picture)
+            }
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val respStr = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+            return@withContext Pair(code, JSONObject(respStr))
+        } catch (_: Exception) {}
+    }
+    null
+}
+
 private fun syncGoogleAuthToBackend(
     email: String,
     name: String,
@@ -310,13 +343,13 @@ fun LoginScreen(
 
     fun mapRoleFromString(roleStr: String): UserRole {
         return when (roleStr.uppercase().trim()) {
-            "ADMIN", "SUPER_ADMIN" -> UserRole.ADMIN
+            "ADMIN", "SUPER_ADMIN", "STAFF", "MEDMARG_STAFF", "RECEPTIONIST", "HOME_COLLECTION_INCHARGE" -> UserRole.ADMIN
             "DOCTOR" -> UserRole.DOCTOR
             "DIAGNOSTIC_LAB", "LAB" -> UserRole.DIAGNOSTIC_LAB
             "SCAN_CENTER", "RADIOLOGY", "SCANS" -> UserRole.SCAN_CENTER
             "PHARMACY" -> UserRole.PHARMACY
             "COLLECTION_AGENT", "SALARIED_AGENT", "AGENT" -> UserRole.COLLECTION_AGENT
-            "FREELANCE_AGENT", "FREELANCER_AGENT", "FREELANCE", "FREELANCER" -> UserRole.FREELANCE_AGENT
+            "FREELANCE_AGENT", "FREELANCER_AGENT", "FREELANCE", "FREELANCER", "GIG_AGENT" -> UserRole.FREELANCE_AGENT
             else -> UserRole.PATIENT
         }
     }
@@ -331,7 +364,7 @@ fun LoginScreen(
         onLoginSuccess(user)
     }
 
-    // Sync Google Auth to Backend & Complete Login (1:1 with iOS CareSeekerLoginView)
+    // Resolve Google Auth from Live Backend FIRST so Admin-assigned role is respected 100%
     fun handleGoogleUserAuthenticated(gUser: GoogleAuthUser) {
         errorMessage = ""
         infoMessage = ""
@@ -352,62 +385,113 @@ fun LoginScreen(
                 ?: generateDefaultAvatar(effectiveName)
         }
 
-        // 1. Check if matches a pre-registered system user profile locally (1:1 with iOS line 1343)
-        val existingLocal = registeredUsers.firstOrNull {
-            it.email.lowercase() == emailLower ||
-                (emailLower.isNotEmpty() && it.username.lowercase() == emailLower.substringBefore("@"))
-        }
-
-        if (existingLocal != null) {
-            val phoneToUse = existingLocal.phone.ifEmpty { cachedPhone }
-            syncGoogleAuthToBackend(emailLower, effectiveName, gUser.googleId, phoneToUse, effectiveAvatar)
-            var updated = existingLocal.copy(
-                name = effectiveName.ifBlank { existingLocal.name },
-                phone = phoneToUse
+        isGoogleVerifying = true
+        coroutineScope.launch {
+            val remoteResult = resolveGoogleAuthFromBackend(
+                email = emailLower,
+                name = effectiveName,
+                googleId = gUser.googleId,
+                phone = cachedPhone,
+                picture = effectiveAvatar
             )
-            if (updated.avatarUrl.isNullOrEmpty()) {
-                updated = updated.copy(avatarUrl = effectiveAvatar)
-            }
-            completeLoginAndPersist(updated)
-            return
-        }
+            isGoogleVerifying = false
 
-        // 2. Check if phone is already cached locally (1:1 with iOS line 1356)
-        if (cachedPhone.isNotEmpty()) {
-            val patient = UserProfile(
+            if (remoteResult != null) {
+                val (code, respJson) = remoteResult
+                if (code == 403) {
+                    errorMessage = respJson.optString("error").ifEmpty {
+                        "This account has been suspended by MedMarg Administration."
+                    }
+                    return@launch
+                }
+
+                if (code in 200..299 && respJson.optBoolean("success", false)) {
+                    val uData = respJson.optJSONObject("user")
+                    val roleStr = uData?.optString("role", "PATIENT") ?: "PATIENT"
+                    val resolvedRole = mapRoleFromString(roleStr)
+                    val serverPhone = uData?.optString("phone", "")?.trim() ?: ""
+                    val finalPhone = serverPhone.ifEmpty { cachedPhone }
+                    val serverName = uData?.optString("name", "")?.trim() ?: ""
+                    val finalName = serverName.ifEmpty { effectiveName.ifEmpty { "Google User" } }
+                    val serverAvatar = uData?.optString("picture", "")?.takeIf { it.isNotEmpty() }
+                        ?: uData?.optString("avatar", "")?.takeIf { it.isNotEmpty() }
+                        ?: effectiveAvatar
+
+                    val editor = prefs.edit()
+                        .putString("medmarg_user_role_$emailLower", resolvedRole.name)
+                        .putString("medmarg_user_name_$emailLower", finalName)
+                    if (finalPhone.isNotEmpty()) {
+                        editor.putString("medmarg_user_phone_$emailLower", finalPhone)
+                    }
+                    editor.apply()
+
+                    val resolvedUser = UserProfile(
+                        id = uData?.optString("id")?.takeIf { it.isNotEmpty() } ?: "usr_g_${gUser.googleId.take(8)}",
+                        name = finalName,
+                        username = uData?.optString("username")?.takeIf { it.isNotEmpty() }
+                            ?: emailLower.substringBefore("@").ifEmpty { "google_user" },
+                        email = emailLower,
+                        phone = finalPhone,
+                        password = "oauth_google_verified",
+                        role = resolvedRole,
+                        organization = uData?.optString("organization")?.takeIf { it.isNotEmpty() } ?: "MedMarg Healthcare",
+                        status = "Active",
+                        avatarUrl = serverAvatar
+                    )
+
+                    if (cleanDigitsOnly(finalPhone).length >= 10 || resolvedRole != UserRole.PATIENT) {
+                        completeLoginAndPersist(resolvedUser)
+                    } else {
+                        pendingOAuthUser = resolvedUser
+                        phoneInputForOAuth = ""
+                        phoneCollectionError = ""
+                        showPhoneCollectionSheet = true
+                    }
+                    return@launch
+                }
+            }
+
+            // Offline/network fallback ONLY if backend could not be reached
+            val existingLocal = registeredUsers.firstOrNull {
+                it.email.lowercase() == emailLower ||
+                    (emailLower.isNotEmpty() && it.username.lowercase() == emailLower.substringBefore("@"))
+            }
+            if (existingLocal != null) {
+                val phoneToUse = existingLocal.phone.ifEmpty { cachedPhone }
+                var updated = existingLocal.copy(
+                    name = effectiveName.ifBlank { existingLocal.name },
+                    phone = phoneToUse
+                )
+                if (updated.avatarUrl.isNullOrEmpty()) {
+                    updated = updated.copy(avatarUrl = effectiveAvatar)
+                }
+                completeLoginAndPersist(updated)
+                return@launch
+            }
+
+            val fallbackRole = if (cachedRoleStr.isNotEmpty()) mapRoleFromString(cachedRoleStr) else UserRole.PATIENT
+            val fallbackProfile = UserProfile(
                 id = "usr_g_${gUser.googleId.take(8)}",
                 name = effectiveName.ifEmpty { "Google User" },
                 username = emailLower.substringBefore("@").ifEmpty { "google_user" },
                 email = emailLower,
                 phone = cachedPhone,
                 password = "oauth_google_verified",
-                role = UserRole.PATIENT,
-                organization = "Care Seeker (Google Verified)",
+                role = fallbackRole,
+                organization = "MedMarg Healthcare",
                 status = "Active",
                 avatarUrl = effectiveAvatar
             )
-            syncGoogleAuthToBackend(emailLower, effectiveName, gUser.googleId, cachedPhone, effectiveAvatar)
-            completeLoginAndPersist(patient)
-            return
-        }
 
-        // 3. New User: prompt for mobile number (1:1 with iOS line 1375)
-        val newPatient = UserProfile(
-            id = "usr_g_${gUser.googleId.take(8)}",
-            name = effectiveName.ifEmpty { "Google User" },
-            username = emailLower.substringBefore("@").ifEmpty { "google_user" },
-            email = emailLower,
-            phone = "",
-            password = "oauth_google_verified",
-            role = UserRole.PATIENT,
-            organization = "Care Seeker (Google ID)",
-            status = "Active",
-            avatarUrl = effectiveAvatar
-        )
-        pendingOAuthUser = newPatient
-        phoneInputForOAuth = ""
-        phoneCollectionError = ""
-        showPhoneCollectionSheet = true
+            if (cleanDigitsOnly(cachedPhone).length >= 10 || fallbackRole != UserRole.PATIENT) {
+                completeLoginAndPersist(fallbackProfile)
+            } else {
+                pendingOAuthUser = fallbackProfile
+                phoneInputForOAuth = ""
+                phoneCollectionError = ""
+                showPhoneCollectionSheet = true
+            }
+        }
     }
 
     // Native Android Google Sign-In Launcher (Pops native Google sheet, zero browser, immediate return)
@@ -1142,19 +1226,19 @@ fun LoginScreen(
                     val user = pendingOAuthUser ?: return@PhoneCollectionModal
                     val emailLower = user.email.lowercase()
 
-                    // Save phone & Google profile locally in SharedPreferences
+                    // Save phone & Google profile locally in SharedPreferences (preserving resolved role!)
                     prefs.edit()
                         .putString("medmarg_user_phone_$emailLower", fullPhone)
                         .putString("medmarg_user_name_$emailLower", confirmedName)
-                        .putString("medmarg_user_role_$emailLower", UserRole.PATIENT.name)
+                        .putString("medmarg_user_role_$emailLower", user.role.name)
                         .putString("medmarg_user_avatar_$emailLower", user.avatarUrl)
                         .apply()
 
-                    // Sync phone & Google profile to backend (1:1 with iOS lines 1415-1416)
+                    // Sync phone & Google profile to backend
                     syncPhoneUpdateToBackend(user.id, fullPhone, user.email, confirmedName)
                     syncGoogleAuthToBackend(user.email, confirmedName, user.id, fullPhone, user.avatarUrl)
 
-                    val updatedUser = user.copy(name = confirmedName, phone = fullPhone, role = UserRole.PATIENT)
+                    val updatedUser = user.copy(name = confirmedName, phone = fullPhone)
                     showPhoneCollectionSheet = false
                     pendingOAuthUser = null
                     completeLoginAndPersist(updatedUser)

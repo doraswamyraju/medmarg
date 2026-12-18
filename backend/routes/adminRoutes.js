@@ -1,6 +1,17 @@
 const express = require('express');
 const router = express.Router();
 const { dbStore, saveDbStore } = require('../models/dataStore');
+const {
+    VALID_ROLES,
+    normalizeEmail,
+    findDuplicateAccount,
+    upsertUnifiedUser,
+    buildAllUsersDirectory,
+    assignUserRole,
+    setUserPassword,
+    updateUserStatus,
+    mergeDuplicateAccounts
+} = require('../services/userDirectoryService');
 
 // ORDERS MANAGEMENT
 router.get('/orders', (req, res) => {
@@ -75,11 +86,28 @@ router.post('/freelancers', (req, res) => {
         commission = 300
     } = req.body;
 
+    const normalizedEmail = normalizeEmail(email || (phone ? `${String(phone).replace(/[^0-9]/g, '')}@medmarg.com` : ''));
+    const dup = findDuplicateAccount({ email: normalizedEmail, phone });
+    if (dup) {
+        return res.status(409).json({
+            success: false,
+            code: 'DUPLICATE_USER',
+            existingUser: {
+                id: dup.record.id,
+                name: dup.record.name,
+                email: dup.record.email,
+                phone: dup.record.phone,
+                role: dup.role
+            },
+            error: `An account already exists for ${dup.record.email || dup.record.phone} (Current Role: ${dup.role}). Go to "All Users & Roles" to promote or change their role instead of creating a duplicate.`
+        });
+    }
+
     const newFreelancer = {
         id: `FL-${Math.floor(100 + Math.random() * 900)}`,
         name,
         phone,
-        email: email || `${phone || 'fl'}@medmarg.com`,
+        email: normalizedEmail || `${phone || 'fl'}@medmarg.com`,
         password: password || 'Medmarg@123',
         city,
         qualification,
@@ -99,17 +127,18 @@ router.post('/freelancers', (req, res) => {
     if (!dbStore.freelancers) dbStore.freelancers = [];
     dbStore.freelancers.unshift(newFreelancer);
 
-    // Save to users store so freelancer can log in immediately
-    if (!dbStore.users) dbStore.users = [];
-    dbStore.users.push({
+    // Save unified user record so freelancer can log in immediately (email/password or Google)
+    upsertUnifiedUser({
         id: newFreelancer.id,
         name: newFreelancer.name,
         email: newFreelancer.email,
         phone: newFreelancer.phone,
         password: newFreelancer.password,
         role: 'FREELANCER_AGENT',
-        agentType: 'FREELANCE',
-        organization: 'MedMarg Freelance Phlebotomy Fleet'
+        roleAssignedByAdmin: true,
+        organization: 'MedMarg Freelance Phlebotomy Fleet',
+        provider: 'password',
+        status: 'PENDING_VERIFICATION'
     });
 
     saveDbStore();
@@ -217,6 +246,23 @@ router.post('/staff', (req, res) => {
         permissions = ['VIEW_LAB_QUEUE']
     } = req.body;
 
+    const normalizedEmail = normalizeEmail(email || (phone ? `${String(phone).replace(/[^0-9]/g, '')}@medmarg.com` : ''));
+    const dup = findDuplicateAccount({ email: normalizedEmail, phone });
+    if (dup) {
+        return res.status(409).json({
+            success: false,
+            code: 'DUPLICATE_USER',
+            existingUser: {
+                id: dup.record.id,
+                name: dup.record.name,
+                email: dup.record.email,
+                phone: dup.record.phone,
+                role: dup.role
+            },
+            error: `A user with ${dup.record.email || dup.record.phone} already exists (Current Role: ${dup.role}). Please use "All Users & Roles" to assign them the STAFF role instead of creating a duplicate account.`
+        });
+    }
+
     const newStaff = {
         id: `STF-${Math.floor(100 + Math.random() * 900)}`,
         name,
@@ -224,7 +270,7 @@ router.post('/staff', (req, res) => {
         roleCategory,
         department,
         phone,
-        email: email || `${phone || 'staff'}@medmarg.com`,
+        email: normalizedEmail || `${phone || 'staff'}@medmarg.com`,
         password: password || 'Staff@123',
         branch,
         shift,
@@ -238,16 +284,20 @@ router.post('/staff', (req, res) => {
     if (!dbStore.staff) dbStore.staff = [];
     dbStore.staff.unshift(newStaff);
 
-    // Save user for portal login
-    if (!dbStore.users) dbStore.users = [];
-    dbStore.users.push({
+    // Save unified user for portal login (works for BOTH Email/Password and Google Sign-In)
+    upsertUnifiedUser({
         id: newStaff.id,
         name: newStaff.name,
         email: newStaff.email,
         phone: newStaff.phone,
         password: newStaff.password,
         role: 'STAFF',
-        organization: newStaff.branch
+        roleAssignedByAdmin: true,
+        staffSubRole: roleCategory,
+        permissions,
+        organization: newStaff.branch,
+        provider: 'password',
+        status: 'Active'
     });
 
     saveDbStore();
@@ -315,6 +365,16 @@ router.get('/customers', (req, res) => {
 });
 
 router.post('/customers', (req, res) => {
+    const emailLower = normalizeEmail(req.body.email);
+    const dup = findDuplicateAccount({ email: emailLower, phone: req.body.phone });
+    if (dup) {
+        return res.status(409).json({
+            success: false,
+            code: 'DUPLICATE_USER',
+            error: `A user with ${dup.record.email || dup.record.phone} already exists (Role: ${dup.role}).`
+        });
+    }
+
     const newCustomer = {
         id: `CUST-${Math.floor(1000 + Math.random() * 9000)}`,
         memberSince: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
@@ -323,10 +383,22 @@ router.post('/customers', (req, res) => {
         ],
         familyMembers: req.body.familyMembers || [],
         orderHistory: req.body.orderHistory || [],
-        ...req.body
+        ...req.body,
+        email: emailLower || req.body.email || ''
     };
     if (!dbStore.customers) dbStore.customers = [];
     dbStore.customers.unshift(newCustomer);
+
+    upsertUnifiedUser({
+        id: newCustomer.id,
+        name: newCustomer.name,
+        email: newCustomer.email,
+        phone: newCustomer.phone,
+        role: 'PATIENT',
+        organization: 'MedMarg Healthcare Patient Portal',
+        provider: 'admin_created'
+    });
+
     saveDbStore();
     res.status(201).json({ success: true, customer: newCustomer });
 });
@@ -1169,6 +1241,135 @@ router.post('/orders/:id/cancel', (req, res) => {
     order.cancelledAt = new Date().toISOString();
     saveDbStore();
     res.json({ success: true, order, message: `Order #${id} has been cancelled.` });
+});
+
+// =========================================================================
+// 👥 STANDALONE ALL USERS & ROLES DIRECTORY (UNIFIED IDENTITY GOVERNANCE)
+// Lists ALL users across Google, Apple, Email/Password, Staff, Agents,
+// Partners & Patients with role assignment, password linking & dedup merge.
+// =========================================================================
+router.get('/all-users', (req, res) => {
+    const { role, provider, search } = req.query;
+    const directory = buildAllUsersDirectory();
+    let list = directory.users;
+
+    if (role && role !== 'ALL') {
+        const targetRole = String(role).toUpperCase();
+        list = list.filter(u => u.role === targetRole);
+    }
+    if (provider && provider !== 'ALL') {
+        const targetProv = String(provider).toLowerCase();
+        list = list.filter(u => (u.authProviders || []).includes(targetProv));
+    }
+    if (search && String(search).trim()) {
+        const q = String(search).trim().toLowerCase();
+        list = list.filter(u =>
+            (u.name || '').toLowerCase().includes(q) ||
+            (u.email || '').toLowerCase().includes(q) ||
+            (u.phone || '').toLowerCase().includes(q) ||
+            (u.id || '').toLowerCase().includes(q) ||
+            (u.role || '').toLowerCase().includes(q)
+        );
+    }
+
+    res.json({
+        success: true,
+        users: list,
+        summary: directory.summary,
+        availableRoles: VALID_ROLES
+    });
+});
+
+router.put('/all-users/:id/role', (req, res) => {
+    const { id } = req.params;
+    const { role, email, phone, staffSubRole, staffTitle, permissions, organization, actor } = req.body;
+
+    if (!role) {
+        return res.status(400).json({ success: false, error: 'Target role is required.' });
+    }
+
+    const result = assignUserRole({
+        targetId: id,
+        email,
+        phone,
+        newRole: role,
+        staffSubRole,
+        staffTitle,
+        permissions,
+        organization,
+        actor: actor || 'Super Admin'
+    });
+
+    if (result.error) {
+        return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+
+    return res.json({
+        success: true,
+        message: `Role updated from ${result.previousRole} to ${result.newRole}.`,
+        user: result.user,
+        previousRole: result.previousRole,
+        newRole: result.newRole
+    });
+});
+
+router.put('/all-users/:id/status', (req, res) => {
+    const { id } = req.params;
+    const { status, email, phone, actor } = req.body;
+
+    if (!status) {
+        return res.status(400).json({ success: false, error: 'Status is required.' });
+    }
+
+    const result = updateUserStatus({
+        targetId: id,
+        email,
+        phone,
+        status,
+        actor: actor || 'Super Admin'
+    });
+
+    if (result.error) {
+        return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+
+    return res.json({
+        success: true,
+        message: `User status updated to ${status}.`,
+        user: result.user
+    });
+});
+
+router.post('/all-users/:id/set-password', (req, res) => {
+    const { id } = req.params;
+    const { newPassword, email, phone, actor } = req.body;
+
+    const result = setUserPassword({
+        targetId: id,
+        email,
+        phone,
+        newPassword,
+        actor: actor || 'Super Admin'
+    });
+
+    if (result.error) {
+        return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+
+    return res.json({
+        success: true,
+        message: 'Password updated and linked to this user account.',
+        user: result.user
+    });
+});
+
+router.post('/all-users/merge-duplicates', (req, res) => {
+    const { actor } = req.body || {};
+    const result = mergeDuplicateAccounts({ actor: actor || 'Super Admin' });
+    return res.json({
+        ...result,
+        message: `Merged ${result.totalMerged} duplicate account record(s) and unified ${result.backfilled} profile(s) safely.`
+    });
 });
 
 module.exports = router;

@@ -292,7 +292,7 @@ struct CareSeekerHomeView: View {
                                 .frame(width: 7, height: 7)
                         }
 
-                        Text(healthKit.isAuthorized ? (healthKit.hasAnySyncedData ? "Live data synced from Apple Health" : "Connected • No Apple Health records yet") : "Connect Apple Health to view your live data")
+                        Text(healthKit.isAuthorized ? (healthKit.hasAnySyncedData ? "Live data synced from Apple Health" : "Synced • No Apple Health records yet") : "Optional Apple Health integration")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(MedMargTheme.slate500)
                     }
@@ -300,27 +300,23 @@ struct CareSeekerHomeView: View {
 
                 Spacer()
 
-                Button(action: {
-                    if !healthKit.isAuthorized {
-                        healthKit.requestAuthorization { _ in
-                            healthKit.fetchAllVitalsFromAppleHealth()
-                        }
-                    } else {
+                if healthKit.isAuthorized {
+                    Button(action: {
                         healthKit.fetchAllVitalsFromAppleHealth()
+                    }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: healthKit.isSyncing ? "arrow.triangle.2.circlepath" : "heart.text.square")
+                                .font(.system(size: 10, weight: .bold))
+                                .rotationEffect(.degrees(healthKit.isSyncing ? 360 : 0))
+                            Text("Refresh")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundColor(MedMargTheme.primaryTeal)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(MedMargTheme.lightTeal)
+                        .cornerRadius(20)
                     }
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: healthKit.isSyncing ? "arrow.triangle.2.circlepath" : "heart.text.square")
-                            .font(.system(size: 10, weight: .bold))
-                            .rotationEffect(.degrees(healthKit.isSyncing ? 360 : 0))
-                        Text(healthKit.isAuthorized ? "Refresh" : "Connect")
-                            .font(.system(size: 10, weight: .bold))
-                    }
-                    .foregroundColor(MedMargTheme.primaryTeal)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(MedMargTheme.lightTeal)
-                    .cornerRadius(20)
                 }
             }
 
@@ -383,28 +379,44 @@ struct CareSeekerHomeView: View {
                     .cornerRadius(10)
                 }
             } else {
-                // Before Apple Health consent: clean prompt only (zero metric placeholders)
-                Button(action: {
-                    healthKit.requestAuthorization { success in
-                        if success {
-                            healthKit.fetchAllVitalsFromAppleHealth()
+                // Pre-permission informational card compliant with App Store Guideline 5.1.1(iv)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("MedMarg uses Apple Health to display your recorded heart rate, blood oxygen, blood pressure, and blood glucose metrics for personal wellness tracking.")
+                        .font(.system(size: 11))
+                        .foregroundColor(MedMargTheme.slate600)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: 10) {
+                        Button(action: {
+                            healthKit.requestAuthorization { success in
+                                if success {
+                                    healthKit.fetchAllVitalsFromAppleHealth()
+                                }
+                            }
+                        }) {
+                            Text("Continue")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(MedMargTheme.primaryTeal)
+                                .cornerRadius(10)
+                        }
+
+                        Button(action: {
+                            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(settingsURL)
+                            }
+                        }) {
+                            Text("Settings")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(MedMargTheme.slate600)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .background(MedMargTheme.slate100)
+                                .cornerRadius(10)
                         }
                     }
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "heart.text.square.fill")
-                            .font(.system(size: 15))
-                        Text("Connect Apple Health to View Live Data")
-                            .font(.system(size: 12, weight: .bold))
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    .background(MedMargTheme.primaryTeal)
-                    .cornerRadius(12)
                 }
             }
         }

@@ -302,7 +302,7 @@ struct VitalDetailHistorySheet: View {
                     Image(systemName: "heart.text.square")
                         .font(.system(size: 28))
                         .foregroundColor(MedMargTheme.slate400)
-                    Text(healthKit.isAuthorized ? "No Apple Health records found in this time range." : "Connect Apple Health to view your recorded history.")
+                    Text(healthKit.isAuthorized ? "No Apple Health records found in this time range." : "Apple Health access is not enabled. You can manage permissions in Settings.")
                         .font(.system(size: 12))
                         .foregroundColor(MedMargTheme.slate500)
                         .multilineTextAlignment(.center)

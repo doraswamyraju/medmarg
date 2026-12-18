@@ -2,6 +2,16 @@ const express = require('express');
 const router = express.Router();
 const { dbStore, saveDbStore } = require('../models/dataStore');
 const { notificationService } = require('../services/notificationService');
+const {
+    normalizeEmail,
+    normalizePhoneDigits,
+    normalizeRole,
+    defaultOrgForRole,
+    findDuplicateAccount,
+    resolveUnifiedUser,
+    upsertUnifiedUser,
+    setUserPassword
+} = require('../services/userDirectoryService');
 
 // DEMO USERS DATABASE STORE
 const DEMO_USERS_DB = [
@@ -16,51 +26,64 @@ const DEMO_USERS_DB = [
     { id: 'usr_scans', email: 'scans@medmarg.com', phone: '9333333333', password: 'password123', name: 'Aarthi Scans Operations', role: 'SCAN_CENTER', organization: 'Aarthi Scans & Radiology Center (3.0T MRI)' }
 ];
 
-// SINGLE LOGIN (EMAIL / PHONE & PASSWORD)
+// SINGLE UNIFIED LOGIN (EMAIL / PHONE & PASSWORD)
 router.post('/login', (req, res) => {
     const { identifier, password } = req.body;
 
     if (!identifier) {
-        return res.status(400).json({ error: 'Email address or Mobile number is required.' });
+        return res.status(400).json({ success: false, error: 'Email address or Mobile number is required.' });
     }
 
     const cleanId = identifier.trim().toLowerCase().replace(/\s+/g, '');
 
-    // Search in registered users store, live freelancers store, and DEMO_USERS_DB
-    const dynamicFreelancers = (dbStore.freelancers || []).map(f => ({
-        id: f.id,
-        name: f.name,
-        email: f.email,
-        phone: f.phone,
-        password: f.password,
-        role: 'FREELANCER_AGENT',
-        agentType: 'FREELANCE',
-        organization: 'MedMarg Freelance Phlebotomist Network'
-    }));
+    // 1. Resolve from unified live directory across users, staff, freelancers, salariedAgents, partnerQueue, customers
+    let foundUser = resolveUnifiedUser({ identifier: cleanId });
 
-    const allUsers = [...(dbStore.users || []), ...dynamicFreelancers, ...DEMO_USERS_DB];
-    const foundUser = allUsers.find(u => 
-        (u.email && u.email.toLowerCase() === cleanId) || 
-        (u.phone && (u.phone === cleanId || u.phone.replace(/\D/g, '') === cleanId.replace(/\D/g, ''))) ||
-        (u.id && u.id.toLowerCase() === cleanId) ||
-        (u.username && u.username.toLowerCase() === cleanId) ||
-        (u.email && cleanId.includes(u.email.split('@')[0]))
-    );
+    // 2. Fallback to built-in DEMO_USERS_DB only if not present in live directory
+    if (!foundUser) {
+        const demoMatch = DEMO_USERS_DB.find(u =>
+            (u.email && u.email.toLowerCase() === cleanId) ||
+            (u.phone && (u.phone === cleanId || u.phone.replace(/\D/g, '') === cleanId.replace(/\D/g, ''))) ||
+            (u.id && u.id.toLowerCase() === cleanId) ||
+            (u.username && u.username.toLowerCase() === cleanId)
+        );
+        if (demoMatch) {
+            foundUser = {
+                ...demoMatch,
+                hasPassword: Boolean(demoMatch.password),
+                authProviders: ['password'],
+                status: 'Active',
+                permissions: []
+            };
+        }
+    }
 
     if (foundUser) {
+        if (String(foundUser.status || '').toUpperCase() === 'SUSPENDED') {
+            return res.status(403).json({
+                success: false,
+                error: 'This account has been suspended by MedMarg Administration. Please contact support.'
+            });
+        }
+
+        // If the account was created via Google/Apple only and has no password yet
+        if (!foundUser.password) {
+            return res.status(401).json({
+                success: false,
+                code: 'OAUTH_NO_PASSWORD',
+                error: 'This account was created using Google/Apple Sign-In and has no password yet. Please use "Continue with Google" or tap "Forgot Password" to set a password.'
+            });
+        }
+
         // STRICT PASSWORD CHECK: Reject if password doesn't match
-        if (foundUser.password && password && foundUser.password !== password) {
+        if (!password || foundUser.password !== password) {
             return res.status(401).json({
                 success: false,
                 error: 'Invalid password. Please check your credentials.'
             });
         }
 
-        // Normalize role if freelancer
-        let finalRole = foundUser.role;
-        if (finalRole === 'FREELANCE_AGENT' || finalRole === 'FREELANCE' || finalRole === 'FREELANCER') {
-            finalRole = 'FREELANCER_AGENT';
-        }
+        const finalRole = normalizeRole(foundUser.role);
 
         return res.json({
             success: true,
@@ -68,11 +91,17 @@ router.post('/login', (req, res) => {
             user: {
                 id: foundUser.id,
                 name: foundUser.name,
+                username: foundUser.username || (foundUser.email ? foundUser.email.split('@')[0] : foundUser.id),
                 email: foundUser.email,
-                phone: foundUser.phone,
+                phone: foundUser.phone || '',
                 identifier: identifier,
+                picture: foundUser.picture || foundUser.avatarUrl || null,
+                avatar: foundUser.picture || foundUser.avatarUrl || null,
                 role: finalRole,
-                organization: foundUser.organization || 'MedMarg Healthcare'
+                staffSubRole: foundUser.staffSubRole || null,
+                permissions: foundUser.permissions || [],
+                authProviders: foundUser.authProviders || ['password'],
+                organization: foundUser.organization || defaultOrgForRole(finalRole)
             }
         });
     }
@@ -84,55 +113,90 @@ router.post('/login', (req, res) => {
     });
 });
 
-// GOOGLE SIGN-IN & PROFILE DETECTION ENDPOINT
-router.post('/google', (req, res) => {
-    const { email, name, picture, googleId, phone } = req.body;
+// SHARED OAUTH RESOLVER FOR GOOGLE & APPLE SIGN-IN (UNIFIED IDENTITY + TRUE ROLE DETECTION)
+function handleOAuthSignIn({ provider, email, name, picture, providerUserId, phone }, res) {
+    const emailLower = normalizeEmail(email);
+    const cleanPhone = phone ? String(phone).trim() : '';
 
-    if (!email) {
-        return res.status(400).json({ error: 'Google email is required.' });
+    if (!emailLower && !providerUserId) {
+        return res.status(400).json({ success: false, error: `${provider} email or account identifier is required.` });
     }
 
-    const emailLower = email.trim().toLowerCase();
+    // 1. Check unified directory FIRST across all 6 collections (users, staff, freelancers, salariedAgents, partnerQueue, customers)
+    const existing = resolveUnifiedUser({ email: emailLower, phone: cleanPhone });
 
-    let detectedRole = 'PATIENT';
-    let organization = 'MedMarg Healthcare Patient Portal';
-
-    if (emailLower.includes('admin@medmarg.com')) {
-        detectedRole = 'ADMIN';
-        organization = 'MedMarg Platform Governance & Audit';
-    } else if (emailLower.includes('lab') || emailLower.includes('pathlabs') || emailLower.includes('thyrocare')) {
-        detectedRole = 'DIAGNOSTIC_LAB';
-        organization = 'MedMarg Central Diagnostics (NABL Certified)';
-    } else if (emailLower.includes('scan') || emailLower.includes('aarthi') || emailLower.includes('mri')) {
-        detectedRole = 'SCAN_CENTER';
-        organization = 'Aarthi Scans & Radiology Center (3.0T MRI)';
-    } else if (emailLower.includes('doctor') || emailLower.includes('dr.')) {
-        detectedRole = 'DOCTOR';
-        organization = 'MedMarg Care Clinic (In-Clinic OPD Practice)';
-    } else if (emailLower.includes('pharmacy') || emailLower.includes('chemist')) {
-        detectedRole = 'PHARMACY';
-        organization = 'MedPlus Pharmacy (Generic Dispenser)';
+    if (existing && String(existing.status || '').toUpperCase() === 'SUSPENDED') {
+        return res.status(403).json({
+            success: false,
+            error: 'This account has been suspended by MedMarg Administration. Please contact support.'
+        });
     }
 
+    let resolvedRole = 'PATIENT';
+    let organization = defaultOrgForRole('PATIENT');
+    let staffSubRole = null;
+    let permissions = [];
+
+    if (existing) {
+        resolvedRole = normalizeRole(existing.role);
+        organization = existing.organization || defaultOrgForRole(resolvedRole);
+        staffSubRole = existing.staffSubRole || null;
+        permissions = existing.permissions || [];
+    } else {
+        // Fallback only for known demo accounts (e.g. admin@medmarg.com)
+        const demoMatch = emailLower ? DEMO_USERS_DB.find(d => normalizeEmail(d.email) === emailLower) : null;
+        if (demoMatch) {
+            resolvedRole = normalizeRole(demoMatch.role);
+            organization = demoMatch.organization || defaultOrgForRole(resolvedRole);
+        }
+    }
+
+    const existingPhone = existing?.phone || '';
+    const finalPhone = normalizePhoneDigits(cleanPhone).length >= 10
+        ? cleanPhone
+        : existingPhone;
+
+    const requiresPhone = !finalPhone || normalizePhoneDigits(finalPhone).length < 10;
+    const effectiveName = (existing?.name && existing.name !== 'Google User' && existing.name !== 'MedMarg User')
+        ? existing.name
+        : ((name && name.trim()) || (emailLower ? emailLower.split('@')[0] : 'MedMarg User'));
+    const effectivePicture = picture || existing?.picture || existing?.avatarUrl || '';
+
+    // 2. Ensure ONE authoritative record exists in dbStore.users (non-destructive merge + provider link)
+    const unifiedRecord = upsertUnifiedUser({
+        id: existing?.id || (resolvedRole === 'PATIENT' ? `CUST-${Math.floor(1000 + Math.random() * 9000)}` : `USR-${Date.now().toString().slice(-6)}`),
+        name: effectiveName,
+        email: emailLower,
+        phone: finalPhone,
+        password: existing?.password || '',
+        role: resolvedRole,
+        organization,
+        picture: effectivePicture,
+        googleId: provider === 'google' ? (providerUserId || existing?.googleId || `gid_${Date.now()}`) : (existing?.googleId || ''),
+        appleUserId: provider === 'apple' ? (providerUserId || existing?.appleUserId || `aid_${Date.now()}`) : (existing?.appleUserId || ''),
+        provider,
+        staffSubRole,
+        permissions
+    });
+
+    // 3. Keep customer profile in sync ONLY for patients (or update existing customer entry if already present)
     if (!dbStore.customers) dbStore.customers = [];
-    let existingCust = dbStore.customers.find(c => c.email && c.email.toLowerCase() === emailLower);
+    let existingCust = dbStore.customers.find(c =>
+        (emailLower && normalizeEmail(c.email) === emailLower) ||
+        (finalPhone && normalizePhoneDigits(finalPhone).length === 10 && normalizePhoneDigits(c.phone) === normalizePhoneDigits(finalPhone))
+    );
 
-    const finalPhone = (phone && phone.trim().length >= 10) 
-        ? phone.trim() 
-        : (existingCust && existingCust.phone ? existingCust.phone : '');
-
-    const requiresPhone = !finalPhone || finalPhone.replace(/[^0-9]/g, '').length < 10;
-
-    if (!existingCust && detectedRole === 'PATIENT') {
+    if (!existingCust && resolvedRole === 'PATIENT') {
         existingCust = {
-            id: `CUST-${Math.floor(1000 + Math.random() * 9000)}`,
-            name: name || email.split('@')[0],
+            id: unifiedRecord.id,
+            name: unifiedRecord.name,
             phone: finalPhone,
             email: emailLower,
             city: 'Tirupati',
-            picture: picture || '',
-            avatarUrl: picture || '',
-            abhaId: `ABHA-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`,
+            picture: effectivePicture,
+            avatarUrl: effectivePicture,
+            authProvider: provider,
+            authProviders: unifiedRecord.authProviders,
             memberSince: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
             age: 30,
             gender: 'Verified',
@@ -146,59 +210,106 @@ router.post('/google', (req, res) => {
             orderHistory: []
         };
         dbStore.customers.unshift(existingCust);
-        saveDbStore();
     } else if (existingCust) {
-        if (finalPhone && finalPhone.trim().length >= 10) existingCust.phone = finalPhone.trim();
-        if (name && (!existingCust.name || existingCust.name === 'Google User')) existingCust.name = name;
-        if (picture) {
-            existingCust.picture = picture;
-            existingCust.avatarUrl = picture;
+        if (normalizePhoneDigits(finalPhone).length >= 10) existingCust.phone = finalPhone;
+        if (effectiveName && (!existingCust.name || existingCust.name === 'Google User')) existingCust.name = effectiveName;
+        if (effectivePicture) {
+            existingCust.picture = effectivePicture;
+            existingCust.avatarUrl = effectivePicture;
         }
-        saveDbStore();
+        existingCust.authProviders = unifiedRecord.authProviders;
     }
+
+    saveDbStore();
 
     return res.json({
         success: true,
-        token: `jwt_google_medmarg_${Date.now()}`,
+        token: `jwt_${provider}_medmarg_${Date.now()}`,
         requiresPhone,
         user: {
-            id: existingCust ? existingCust.id : `usr_g_${googleId || Date.now()}`,
-            name: name || (existingCust ? existingCust.name : email.split('@')[0]),
-            email: emailLower,
-            identifier: finalPhone || emailLower,
+            id: unifiedRecord.id,
+            name: unifiedRecord.name,
+            username: unifiedRecord.username || (emailLower ? emailLower.split('@')[0] : unifiedRecord.id),
+            email: unifiedRecord.email,
+            identifier: finalPhone || unifiedRecord.email,
             phone: finalPhone,
-            picture: picture || (existingCust ? (existingCust.picture || existingCust.avatarUrl) : null) || null,
-            avatar: picture || (existingCust ? (existingCust.picture || existingCust.avatarUrl) : null) || null,
-            role: detectedRole,
-            organization,
-            authProvider: 'google'
+            picture: effectivePicture || null,
+            avatar: effectivePicture || null,
+            role: resolvedRole,
+            staffSubRole: unifiedRecord.staffSubRole || null,
+            permissions: unifiedRecord.permissions || [],
+            organization: unifiedRecord.organization || organization,
+            authProvider: provider,
+            authProviders: unifiedRecord.authProviders
         }
     });
+}
+
+// GOOGLE SIGN-IN & UNIFIED PROFILE DETECTION ENDPOINT
+router.post('/google', (req, res) => {
+    const { email, name, picture, googleId, phone } = req.body;
+    return handleOAuthSignIn({
+        provider: 'google',
+        email,
+        name,
+        picture,
+        providerUserId: googleId,
+        phone
+    }, res);
 });
 
-// UPDATE USER PHONE NUMBER ENDPOINT
+// APPLE SIGN-IN & UNIFIED PROFILE DETECTION ENDPOINT
+router.post('/apple', (req, res) => {
+    const { email, name, picture, appleUserId, phone } = req.body;
+    return handleOAuthSignIn({
+        provider: 'apple',
+        email,
+        name,
+        picture,
+        providerUserId: appleUserId,
+        phone
+    }, res);
+});
+
+// UPDATE USER PHONE NUMBER ENDPOINT (SYNCS ACROSS UNIFIED USER + CUSTOMER/STAFF)
 router.post('/update-phone', (req, res) => {
     const { userId, phone, email, name } = req.body;
 
-    if (!phone || phone.trim().length < 10) {
-        return res.status(400).json({ error: 'A valid 10-digit mobile number is required.' });
+    if (!phone || normalizePhoneDigits(phone).length < 10) {
+        return res.status(400).json({ success: false, error: 'A valid 10-digit mobile number is required.' });
     }
 
+    const trimmedPhone = phone.trim();
+    const emailLower = normalizeEmail(email);
+
+    // 1. Update unified dbStore.users record
+    const existing = resolveUnifiedUser({ id: userId, email: emailLower });
+    const unified = upsertUnifiedUser({
+        id: existing?.id || userId,
+        name: name || existing?.name,
+        email: emailLower || existing?.email,
+        phone: trimmedPhone,
+        role: existing?.role || 'PATIENT',
+        organization: existing?.organization
+    });
+
+    // 2. Sync customer record if present or if patient
     if (!dbStore.customers) dbStore.customers = [];
-    let cust = dbStore.customers.find(c => (userId && c.id === userId) || (email && c.email && c.email.toLowerCase() === email.toLowerCase()));
-    
+    let cust = dbStore.customers.find(c =>
+        (userId && c.id === userId) ||
+        (emailLower && normalizeEmail(c.email) === emailLower)
+    );
+
     if (cust) {
-        cust.phone = phone.trim();
+        cust.phone = trimmedPhone;
         if (name && (!cust.name || cust.name === 'Google User')) cust.name = name;
-        saveDbStore();
-    } else if (email) {
+    } else if (emailLower && unified.role === 'PATIENT') {
         cust = {
-            id: userId || `CUST-${Math.floor(1000 + Math.random() * 9000)}`,
-            name: name || email.split('@')[0],
-            phone: phone.trim(),
-            email: email.trim().toLowerCase(),
+            id: unified.id,
+            name: unified.name,
+            phone: trimmedPhone,
+            email: emailLower,
             city: 'Tirupati',
-            abhaId: `ABHA-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`,
             memberSince: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
             age: 30,
             gender: 'Verified',
@@ -212,43 +323,74 @@ router.post('/update-phone', (req, res) => {
             orderHistory: []
         };
         dbStore.customers.unshift(cust);
-        saveDbStore();
     }
+
+    // Also update phone on matching staff/freelancer/salariedAgent records if any
+    ['staff', 'freelancers', 'salariedAgents'].forEach(col => {
+        const rec = (dbStore[col] || []).find(r =>
+            (userId && r.id === userId) ||
+            (emailLower && normalizeEmail(r.email) === emailLower)
+        );
+        if (rec) rec.phone = trimmedPhone;
+    });
+
+    saveDbStore();
 
     return res.json({
         success: true,
-        message: 'Phone number updated and customer profile saved to database.',
-        phone: phone.trim(),
-        customer: cust
+        message: 'Phone number updated and profile saved to database.',
+        phone: trimmedPhone,
+        user: {
+            id: unified.id,
+            name: unified.name,
+            email: unified.email,
+            phone: unified.phone,
+            role: unified.role,
+            organization: unified.organization
+        },
+        customer: cust || null
     });
 });
 
-// RESET / UPDATE PASSWORD ENDPOINT
+// RESET / UPDATE PASSWORD ENDPOINT (UNIFIED: LINKS PASSWORD TO EXISTING GOOGLE/STAFF/PATIENT ACCOUNTS)
 router.post('/reset-password', (req, res) => {
-    const { email, newPassword } = req.body;
+    const { email, identifier, newPassword } = req.body;
+    const target = normalizeEmail(email || identifier);
 
     if (!newPassword || newPassword.length < 6) {
-        return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+        return res.status(400).json({ success: false, error: 'Password must be at least 6 characters long.' });
     }
 
-    if (!dbStore.users) dbStore.users = [];
-    const emailLower = email ? email.toLowerCase().trim() : '';
-
-    let user = dbStore.users.find(u => u.email && u.email.toLowerCase() === emailLower);
-    if (user) {
-        user.password = newPassword;
-        saveDbStore();
-    } else {
-        dbStore.users.push({
-            id: `usr_${Date.now()}`,
-            email: emailLower,
-            password: newPassword,
-            name: emailLower.split('@')[0],
-            role: 'PATIENT',
-            createdAt: new Date().toISOString()
+    const existing = resolveUnifiedUser({ email: target, identifier: email || identifier });
+    if (existing) {
+        const result = setUserPassword({
+            targetId: existing.id,
+            email: existing.email,
+            phone: existing.phone,
+            newPassword,
+            actor: existing.name || target
         });
-        saveDbStore();
+        if (result.error) {
+            return res.status(result.status || 400).json({ success: false, error: result.error });
+        }
+        return res.json({
+            success: true,
+            message: 'Your account password has been updated successfully. You can now sign in with Email/Password or Google.'
+        });
     }
+
+    if (!target) {
+        return res.status(400).json({ success: false, error: 'A valid email or mobile number is required.' });
+    }
+
+    upsertUnifiedUser({
+        email: target,
+        password: newPassword,
+        name: target.split('@')[0],
+        role: 'PATIENT',
+        provider: 'password'
+    });
+    saveDbStore();
 
     return res.json({
         success: true,
@@ -299,26 +441,22 @@ const handlePatientSignup = (req, res) => {
     if (!dbStore.customers) dbStore.customers = [];
     if (!dbStore.users) dbStore.users = [];
 
-    // Check duplicate in customers and users
-    const existingCust = dbStore.customers.find(c =>
-        (cleanEmail && c.email && c.email.toLowerCase() === cleanEmail) ||
-        (cleanPhone && c.phone && c.phone.replace(/[^0-9]/g, '').slice(-10) === cleanPhone.slice(-10))
-    );
+    // Check duplicate globally across ALL 6 collections (users, customers, staff, freelancers, salariedAgents, partners)
+    const duplicate = findDuplicateAccount({ email: cleanEmail, phone: cleanPhone });
 
-    const existingUser = dbStore.users.find(u =>
-        (cleanEmail && u.email && u.email.toLowerCase() === cleanEmail) ||
-        (cleanPhone && u.phone && u.phone.replace(/[^0-9]/g, '').slice(-10) === cleanPhone.slice(-10))
-    );
-
-    if (existingCust || existingUser) {
+    if (duplicate) {
+        const provs = Array.isArray(duplicate.record?.authProviders) ? duplicate.record.authProviders : [];
+        const hint = provs.includes('google') && !duplicate.record?.password
+            ? ' This email was registered via Google Sign-In. Please use "Continue with Google" or "Forgot Password" to set a password.'
+            : ' Please sign in instead.';
         return res.status(409).json({
             success: false,
-            error: 'An account with this mobile number or email already exists. Please sign in.'
+            error: `An account with this mobile number or email already exists.${hint}`
         });
     }
 
     const customerId = `CUST-${Math.floor(1000 + Math.random() * 9000)}`;
-    const formattedPhone = cleanPhone.length === 10 ? `+91 ${cleanPhone}` : (phone.trim());
+    const formattedPhone = cleanPhone.length === 10 ? `+91 ${cleanPhone}` : (phone ? phone.trim() : '');
 
     const newCustomer = {
         id: customerId,
@@ -328,7 +466,8 @@ const handlePatientSignup = (req, res) => {
         city: city || 'Tirupati',
         picture: '',
         avatarUrl: '',
-        abhaId: `ABHA-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`,
+        authProvider: 'password',
+        authProviders: ['password'],
         memberSince: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
         age: Number(age) || 30,
         gender: gender || 'Verified',
@@ -348,21 +487,19 @@ const handlePatientSignup = (req, res) => {
         orderHistory: []
     };
 
-    const newUser = {
+    const newUser = upsertUnifiedUser({
         id: customerId,
         name: cleanName,
-        username: cleanEmail ? cleanEmail.split('@')[0] : cleanPhone,
         email: cleanEmail,
         phone: formattedPhone,
         password: cleanPassword,
         role: 'PATIENT',
         organization: 'MedMarg Healthcare Patient Portal',
-        status: 'Active',
-        createdAt: new Date().toISOString()
-    };
+        provider: 'password',
+        status: 'Active'
+    });
 
     dbStore.customers.unshift(newCustomer);
-    dbStore.users.push(newUser);
 
     if (!dbStore.auditLogs) dbStore.auditLogs = [];
     dbStore.auditLogs.unshift({
@@ -427,14 +564,14 @@ router.post('/signup-freelancer', (req, res) => {
     if (!dbStore.freelancers) dbStore.freelancers = [];
     if (!dbStore.users) dbStore.users = [];
 
-    // Check duplicate
-    const existing = dbStore.freelancers.find(f => 
-        (f.email && f.email.toLowerCase() === cleanEmail) || 
-        (f.phone && cleanPhone && f.phone.replace(/[^0-9]/g, '') === cleanPhone)
-    );
+    // Check duplicate globally across ALL collections
+    const existing = findDuplicateAccount({ email: cleanEmail, phone: cleanPhone });
 
     if (existing) {
-        return res.status(409).json({ error: 'A phlebotomist account with this email or mobile number already exists. Please sign in.' });
+        return res.status(409).json({
+            success: false,
+            error: `An account with this email or mobile number already exists (Role: ${existing.role}). Please sign in or ask Admin to update your role in All Users & Roles.`
+        });
     }
 
     const currentFee = dbStore.settings?.freelancerOnboardingFee || 2000;

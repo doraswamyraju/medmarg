@@ -168,16 +168,19 @@ export default function StaffManagementTab({
           body: JSON.stringify(newMember)
         });
         const data = await res.json();
-        if (data && data.success && data.staff) {
+        if (!res.ok || !data?.success) {
+          alert(`⚠️ ${data?.error || 'Could not create staff account. This email or mobile number may already exist.'}`);
+          return;
+        }
+        if (data.staff) {
           setStaffList(prev => [data.staff, ...prev]);
-        } else {
-          setStaffList(prev => [newMember, ...prev]);
         }
       } else {
         setStaffList(prev => [newMember, ...prev]);
       }
     } catch (err) {
-      setStaffList(prev => [newMember, ...prev]);
+      alert(`⚠️ Unable to reach server while creating staff account: ${err.message}`);
+      return;
     }
 
     setShowAddStaffModal(false);

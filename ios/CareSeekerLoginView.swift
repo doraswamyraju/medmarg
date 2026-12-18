@@ -1128,38 +1128,36 @@ struct CareSeekerLoginView: View {
             case .success(let appleResult):
                 let appleUserId = appleResult.userIdentifier
                 let rawEmail = (appleResult.email ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-                
+                let appleFullName = "\(appleResult.fullName?.givenName ?? "") \(appleResult.fullName?.familyName ?? "")".trimmingCharacters(in: .whitespaces)
+
                 if let linkedEmail = UserDefaults.standard.string(forKey: "medmarg_apple_linked_user_\(appleUserId)"),
                    !linkedEmail.isEmpty {
-                    if let existing = self.users.first(where: { $0.email.lowercased() == linkedEmail.lowercased() }) {
-                        self.loggedInUser = existing
-                        return
-                    }
                     let cachedPhone = UserDefaults.standard.string(forKey: "medmarg_user_phone_\(linkedEmail.lowercased())") ?? ""
                     let cachedAvatar = UserDefaults.standard.string(forKey: "medmarg_user_avatar_\(linkedEmail.lowercased())")
-                    let patient = UserProfile(
-                        id: "usr_linked_\(appleUserId.prefix(8))",
-                        name: "MedMarg User",
-                        username: linkedEmail.components(separatedBy: "@").first ?? "user",
+                    self.resolveOAuthUserFromBackend(
+                        endpoint: "/api/v1/auth/apple",
                         email: linkedEmail,
+                        name: appleFullName.isEmpty ? "MedMarg User" : appleFullName,
+                        providerIdKey: "appleUserId",
+                        providerIdValue: appleUserId,
                         phone: cachedPhone,
-                        password: "oauth_apple_linked",
-                        role: .patient,
-                        organization: "Care Seeker (Apple Linked)",
-                        status: "Active",
-                        createdAt: "Today",
-                        avatarUrl: cachedAvatar
+                        picture: cachedAvatar
                     )
-                    self.loggedInUser = patient
                     return
                 }
 
-                if !rawEmail.isEmpty, let existing = self.users.first(where: {
-                    $0.email.lowercased() == rawEmail ||
-                    $0.username.lowercased() == rawEmail.components(separatedBy: "@").first ?? ""
-                }) {
-                    UserDefaults.standard.set(existing.email.lowercased(), forKey: "medmarg_apple_linked_user_\(appleUserId)")
-                    self.loggedInUser = existing
+                if !rawEmail.isEmpty {
+                    UserDefaults.standard.set(rawEmail, forKey: "medmarg_apple_linked_user_\(appleUserId)")
+                    let cachedPhone = UserDefaults.standard.string(forKey: "medmarg_user_phone_\(rawEmail)") ?? ""
+                    self.resolveOAuthUserFromBackend(
+                        endpoint: "/api/v1/auth/apple",
+                        email: rawEmail,
+                        name: appleFullName.isEmpty ? "Apple User" : appleFullName,
+                        providerIdKey: "appleUserId",
+                        providerIdValue: appleUserId,
+                        phone: cachedPhone,
+                        picture: nil
+                    )
                     return
                 }
 
@@ -1181,13 +1179,13 @@ struct CareSeekerLoginView: View {
     private func handleLinkAppleWithGoogle() {
         linkErrorMessage = ""
         guard let appleResult = pendingAppleResult else { return }
-        
+
         GoogleSignInManager.shared.startGoogleSignIn { result in
             switch result {
             case .success(let gUser):
                 let googleEmail = gUser.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let appleUserId = appleResult.userIdentifier
-                
+
                 UserDefaults.standard.set(googleEmail, forKey: "medmarg_apple_linked_user_\(appleUserId)")
                 if let pic = gUser.picture, !pic.isEmpty {
                     UserDefaults.standard.set(pic, forKey: "medmarg_user_avatar_\(googleEmail)")
@@ -1199,47 +1197,15 @@ struct CareSeekerLoginView: View {
                 self.showAppleLinkSheet = false
                 self.pendingAppleResult = nil
 
-                if let existing = self.users.first(where: { $0.email.lowercased() == googleEmail }) {
-                    var updated = existing
-                    if updated.phone.isEmpty && !cachedPhone.isEmpty { updated.phone = cachedPhone }
-                    if updated.avatarUrl == nil || updated.avatarUrl?.isEmpty == true { updated.avatarUrl = effectiveAvatar }
-                    self.loggedInUser = updated
-                    return
-                }
-
-                if !cachedPhone.isEmpty {
-                    let patient = UserProfile(
-                        id: "usr_g_\(gUser.googleId.prefix(8))",
-                        name: gUser.name.isEmpty ? "Google User" : gUser.name,
-                        username: googleEmail.components(separatedBy: "@").first ?? "google_user",
-                        email: googleEmail,
-                        phone: cachedPhone,
-                        password: "oauth_google_verified",
-                        role: .patient,
-                        organization: "Care Seeker (Google Verified)",
-                        status: "Active",
-                        createdAt: "Today",
-                        avatarUrl: effectiveAvatar
-                    )
-                    self.loggedInUser = patient
-                    return
-                }
-
-                let newPatient = UserProfile(
-                    id: "usr_g_\(gUser.googleId.prefix(8))",
-                    name: gUser.name.isEmpty ? "Google User" : gUser.name,
-                    username: googleEmail.components(separatedBy: "@").first ?? "google_user",
+                self.resolveOAuthUserFromBackend(
+                    endpoint: "/api/v1/auth/google",
                     email: googleEmail,
-                    phone: "",
-                    password: "oauth_google_verified",
-                    role: .patient,
-                    organization: "Care Seeker (Google ID)",
-                    status: "Active",
-                    createdAt: "Today",
-                    avatarUrl: effectiveAvatar
+                    name: gUser.name.isEmpty ? "Google User" : gUser.name,
+                    providerIdKey: "googleId",
+                    providerIdValue: gUser.googleId,
+                    phone: cachedPhone,
+                    picture: effectiveAvatar
                 )
-                self.pendingOAuthUser = newPatient
-                self.showPhoneCollectionSheet = true
 
             case .failure(let err):
                 let nsError = err as NSError
@@ -1253,7 +1219,7 @@ struct CareSeekerLoginView: View {
     private func handleLinkAppleWithCredentials() {
         linkErrorMessage = ""
         guard let appleResult = pendingAppleResult else { return }
-        
+
         let input = linkEmailOrPhoneInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let pass = linkPasswordInput.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -1272,15 +1238,57 @@ struct CareSeekerLoginView: View {
             return (matchEmail || matchUser || matchPhone) && u.password == pass
         }) {
             UserDefaults.standard.set(found.email.lowercased(), forKey: "medmarg_apple_linked_user_\(appleResult.userIdentifier)")
-            
+
             isLinkingAccount = false
             showAppleLinkSheet = false
             pendingAppleResult = nil
             loggedInUser = found
-        } else {
+            return
+        }
+
+        // Fallback to live backend /api/v1/auth/login
+        guard let url = URL(string: "https://medmarg.com/api/v1/auth/login") else {
             isLinkingAccount = false
             linkErrorMessage = "Invalid credentials. Please verify your email/phone and password."
+            return
         }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 8.0
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["identifier": input, "password": pass])
+
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            DispatchQueue.main.async {
+                self.isLinkingAccount = false
+                if let d = data,
+                   let json = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                   let success = json["success"] as? Bool, success,
+                   let uData = json["user"] as? [String: Any],
+                   let roleStr = uData["role"] as? String {
+                    let emailStr = (uData["email"] as? String ?? input).lowercased()
+                    UserDefaults.standard.set(emailStr, forKey: "medmarg_apple_linked_user_\(appleResult.userIdentifier)")
+                    let remoteUser = UserProfile(
+                        id: uData["id"] as? String ?? "usr_remote",
+                        name: uData["name"] as? String ?? "User",
+                        username: uData["username"] as? String ?? emailStr.components(separatedBy: "@").first ?? "user",
+                        email: emailStr,
+                        phone: uData["phone"] as? String ?? "",
+                        password: pass,
+                        role: UserRole.from(string: roleStr),
+                        organization: uData["organization"] as? String ?? "MedMarg",
+                        status: "Active",
+                        createdAt: "Today",
+                        avatarUrl: uData["picture"] as? String
+                    )
+                    self.showAppleLinkSheet = false
+                    self.pendingAppleResult = nil
+                    self.loggedInUser = remoteUser
+                } else {
+                    self.linkErrorMessage = "Invalid credentials. Please verify your email/phone and password."
+                }
+            }
+        }.resume()
     }
 
     private func handleAppleContinueAsNewAccount() {
@@ -1288,43 +1296,20 @@ struct CareSeekerLoginView: View {
         showAppleLinkSheet = false
         pendingAppleResult = nil
 
-        let email = (appleResult.email ?? "patient.apple@icloud.com").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = (appleResult.email ?? "apple.\(appleResult.userIdentifier.prefix(8))@medmarg.in").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let name = "\(appleResult.fullName?.givenName ?? "") \(appleResult.fullName?.familyName ?? "")".trimmingCharacters(in: .whitespaces)
-
         let cachedPhone = UserDefaults.standard.string(forKey: "medmarg_user_phone_\(email)") ?? ""
-        if !cachedPhone.isEmpty {
-            let patient = UserProfile(
-                id: "usr_apple_\(appleResult.userIdentifier.prefix(8))",
-                name: name.isEmpty ? "Apple User" : name,
-                username: email.components(separatedBy: "@").first ?? "apple_user",
-                email: email,
-                phone: cachedPhone,
-                password: "oauth_apple_verified",
-                role: .patient,
-                organization: "Care Seeker (Apple ID)",
-                status: "Active",
-                createdAt: "Today"
-            )
-            UserDefaults.standard.set(email, forKey: "medmarg_apple_linked_user_\(appleResult.userIdentifier)")
-            loggedInUser = patient
-            return
-        }
 
-        let newPatient = UserProfile(
-            id: "usr_apple_\(appleResult.userIdentifier.prefix(8))",
-            name: name.isEmpty ? "Apple User" : name,
-            username: email.components(separatedBy: "@").first ?? "apple_user",
-            email: email,
-            phone: "",
-            password: "oauth_apple_verified",
-            role: .patient,
-            organization: "Care Seeker (Apple ID)",
-            status: "Active",
-            createdAt: "Today"
-        )
         UserDefaults.standard.set(email, forKey: "medmarg_apple_linked_user_\(appleResult.userIdentifier)")
-        pendingOAuthUser = newPatient
-        showPhoneCollectionSheet = true
+        resolveOAuthUserFromBackend(
+            endpoint: "/api/v1/auth/apple",
+            email: email,
+            name: name.isEmpty ? "Apple User" : name,
+            providerIdKey: "appleUserId",
+            providerIdValue: appleResult.userIdentifier,
+            phone: cachedPhone,
+            picture: nil
+        )
     }
 
     private func handleGoogleSignIn() {
@@ -1333,61 +1318,22 @@ struct CareSeekerLoginView: View {
             switch result {
             case .success(let gUser):
                 let emailLower = gUser.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                
                 let cachedPhone = UserDefaults.standard.string(forKey: "medmarg_user_phone_\(emailLower)") ?? ""
                 if let pic = gUser.picture, !pic.isEmpty {
                     UserDefaults.standard.set(pic, forKey: "medmarg_user_avatar_\(emailLower)")
                 }
                 let effectiveAvatar = gUser.picture ?? UserDefaults.standard.string(forKey: "medmarg_user_avatar_\(emailLower)")
 
-                if let existing = self.users.first(where: {
-                    $0.email.lowercased() == emailLower ||
-                    (!emailLower.isEmpty && $0.username.lowercased() == emailLower.components(separatedBy: "@").first ?? "")
-                }) {
-                    let phoneToUse = !existing.phone.isEmpty ? existing.phone : cachedPhone
-                    self.syncGoogleAuthToBackend(email: gUser.email, name: gUser.name, googleId: gUser.googleId, phone: phoneToUse)
-                    var updated = existing
-                    if updated.phone.isEmpty { updated.phone = phoneToUse }
-                    if updated.avatarUrl == nil || updated.avatarUrl?.isEmpty == true { updated.avatarUrl = effectiveAvatar }
-                    self.loggedInUser = updated
-                    return
-                }
-
-                if !cachedPhone.isEmpty {
-                    let patient = UserProfile(
-                        id: "usr_g_\(gUser.googleId.prefix(8))",
-                        name: gUser.name.isEmpty ? "Google User" : gUser.name,
-                        username: emailLower.components(separatedBy: "@").first ?? "google_user",
-                        email: emailLower,
-                        phone: cachedPhone,
-                        password: "oauth_google_verified",
-                        role: .patient,
-                        organization: "Care Seeker (Google Verified)",
-                        status: "Active",
-                        createdAt: "Today",
-                        avatarUrl: effectiveAvatar
-                    )
-                    self.syncGoogleAuthToBackend(email: gUser.email, name: gUser.name, googleId: gUser.googleId, phone: cachedPhone)
-                    self.loggedInUser = patient
-                    return
-                }
-
-                let newPatient = UserProfile(
-                    id: "usr_g_\(gUser.googleId.prefix(8))",
-                    name: gUser.name.isEmpty ? "Google User" : gUser.name,
-                    username: emailLower.components(separatedBy: "@").first ?? "google_user",
+                // Always query backend /api/v1/auth/google FIRST so Admin-assigned role is respected 100%
+                self.resolveOAuthUserFromBackend(
+                    endpoint: "/api/v1/auth/google",
                     email: emailLower,
-                    phone: "",
-                    password: "oauth_google_verified",
-                    role: .patient,
-                    organization: "Care Seeker (Google ID)",
-                    status: "Active",
-                    createdAt: "Today",
-                    avatarUrl: effectiveAvatar
+                    name: gUser.name.isEmpty ? "Google User" : gUser.name,
+                    providerIdKey: "googleId",
+                    providerIdValue: gUser.googleId,
+                    phone: cachedPhone,
+                    picture: effectiveAvatar
                 )
-
-                self.pendingOAuthUser = newPatient
-                self.showPhoneCollectionSheet = true
 
             case .failure(let err):
                 let nsError = err as NSError
@@ -1395,6 +1341,132 @@ struct CareSeekerLoginView: View {
                     self.errorMessage = "Google Sign-In: \(err.localizedDescription)"
                 }
             }
+        }
+    }
+
+    /// Queries the live MedMarg backend to resolve the user's true unified role, ID, phone & organization.
+    private func resolveOAuthUserFromBackend(
+        endpoint: String,
+        email: String,
+        name: String,
+        providerIdKey: String,
+        providerIdValue: String,
+        phone: String,
+        picture: String?
+    ) {
+        let emailLower = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cachedPhone = phone.isEmpty ? (UserDefaults.standard.string(forKey: "medmarg_user_phone_\(emailLower)") ?? "") : phone
+
+        isAuthenticating = true
+        guard let url = URL(string: "https://medmarg.com\(endpoint)") else {
+            isAuthenticating = false
+            completeOAuthFallback(email: emailLower, name: name, providerIdValue: providerIdValue, phone: cachedPhone, picture: picture)
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 8.0
+
+        var body: [String: Any] = [
+            "email": emailLower,
+            "name": name,
+            providerIdKey: providerIdValue,
+            "phone": cachedPhone
+        ]
+        if let pic = picture, !pic.isEmpty {
+            body["picture"] = pic
+        }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            DispatchQueue.main.async {
+                self.isAuthenticating = false
+                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+                if let d = data,
+                   let json = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                    if statusCode == 403 {
+                        self.errorMessage = (json["error"] as? String) ?? "This account has been suspended. Please contact support."
+                        return
+                    }
+
+                    if let success = json["success"] as? Bool, success,
+                       let uData = json["user"] as? [String: Any] {
+                        let roleStr = uData["role"] as? String ?? "PATIENT"
+                        let resolvedRole = UserRole.from(string: roleStr)
+                        let serverPhone = (uData["phone"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let finalPhone = !serverPhone.isEmpty ? serverPhone : cachedPhone
+                        let finalAvatar = (uData["picture"] as? String) ?? (uData["avatar"] as? String) ?? picture
+                        let finalName = (uData["name"] as? String)?.isEmpty == false ? (uData["name"] as! String) : name
+
+                        if !finalPhone.isEmpty {
+                            UserDefaults.standard.set(finalPhone, forKey: "medmarg_user_phone_\(emailLower)")
+                        }
+                        UserDefaults.standard.set(resolvedRole.rawValue, forKey: "medmarg_user_role_\(emailLower)")
+
+                        let resolvedProfile = UserProfile(
+                            id: uData["id"] as? String ?? "usr_oauth_\(providerIdValue.prefix(8))",
+                            name: finalName,
+                            username: uData["username"] as? String ?? (emailLower.components(separatedBy: "@").first ?? "user"),
+                            email: emailLower,
+                            phone: finalPhone,
+                            password: "oauth_verified",
+                            role: resolvedRole,
+                            organization: uData["organization"] as? String ?? "MedMarg Healthcare",
+                            status: "Active",
+                            createdAt: "Today",
+                            avatarUrl: finalAvatar
+                        )
+
+                        let phoneDigits = self.cleanDigitsOnly(finalPhone)
+                        if phoneDigits.count >= 10 || resolvedRole != .patient {
+                            self.loggedInUser = resolvedProfile
+                        } else {
+                            self.pendingOAuthUser = resolvedProfile
+                            self.showPhoneCollectionSheet = true
+                        }
+                        return
+                    }
+                }
+
+                // Network fallback ONLY if server could not be reached
+                self.completeOAuthFallback(email: emailLower, name: name, providerIdValue: providerIdValue, phone: cachedPhone, picture: picture)
+            }
+        }.resume()
+    }
+
+    private func completeOAuthFallback(email: String, name: String, providerIdValue: String, phone: String, picture: String?) {
+        if let existing = self.users.first(where: { $0.email.lowercased() == email }) {
+            var updated = existing
+            if updated.phone.isEmpty && !phone.isEmpty { updated.phone = phone }
+            if updated.avatarUrl == nil || updated.avatarUrl?.isEmpty == true { updated.avatarUrl = picture }
+            self.loggedInUser = updated
+            return
+        }
+
+        let cachedRoleStr = UserDefaults.standard.string(forKey: "medmarg_user_role_\(email)") ?? "PATIENT"
+        let fallbackRole = UserRole.from(string: cachedRoleStr)
+        let profile = UserProfile(
+            id: "usr_oauth_\(providerIdValue.prefix(8))",
+            name: name.isEmpty ? "MedMarg User" : name,
+            username: email.components(separatedBy: "@").first ?? "user",
+            email: email,
+            phone: phone,
+            password: "oauth_verified",
+            role: fallbackRole,
+            organization: "MedMarg Healthcare",
+            status: "Active",
+            createdAt: "Today",
+            avatarUrl: picture
+        )
+
+        if cleanDigitsOnly(phone).count >= 10 || fallbackRole != .patient {
+            self.loggedInUser = profile
+        } else {
+            self.pendingOAuthUser = profile
+            self.showPhoneCollectionSheet = true
         }
     }
 
@@ -1408,13 +1480,13 @@ struct CareSeekerLoginView: View {
         if var user = pendingOAuthUser {
             let fullPhone = "+91 \(clean)"
             user.phone = fullPhone
-            user.role = .patient
-            
+            // IMPORTANT: Preserve user.role resolved from backend — NEVER force .patient
+
             UserDefaults.standard.set(fullPhone, forKey: "medmarg_user_phone_\(user.email.lowercased())")
 
-            syncPhoneUpdateToBackend(userId: user.id, phone: fullPhone)
+            syncPhoneUpdateToBackend(userId: user.id, phone: fullPhone, email: user.email, name: user.name)
             syncGoogleAuthToBackend(email: user.email, name: user.name, googleId: user.id, phone: fullPhone)
-            
+
             loggedInUser = user
             showPhoneCollectionSheet = false
             phoneInputForOAuth = ""

@@ -82,13 +82,13 @@ enum UserRole: String, CaseIterable, Identifiable {
     }
 
     static func from(string: String) -> UserRole {
-        switch string.uppercased() {
-        case "ADMIN", "SUPER_ADMIN": return .admin
+        switch string.uppercased().trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "ADMIN", "SUPER_ADMIN", "STAFF", "MEDMARG_STAFF", "RECEPTIONIST", "HOME_COLLECTION_INCHARGE": return .admin
         case "DOCTOR": return .doctor
         case "DIAGNOSTIC_LAB", "LAB": return .diagnosticLab
-        case "SCAN_CENTER", "RADIOLOGY": return .scanCenter
+        case "SCAN_CENTER", "RADIOLOGY", "SCANS": return .scanCenter
         case "PHARMACY": return .pharmacy
-        case "FREELANCER_AGENT", "FREELANCE_AGENT", "FREELANCE": return .freelanceAgent
+        case "FREELANCER_AGENT", "FREELANCE_AGENT", "FREELANCE", "FREELANCER", "GIG_AGENT": return .freelanceAgent
         case "SALARIED_AGENT", "COLLECTION_AGENT", "AGENT": return .collectionAgent
         default: return .patient
         }

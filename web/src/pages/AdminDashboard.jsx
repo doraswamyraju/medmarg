@@ -54,6 +54,7 @@ import FreelancerDeskTab from '../components/admin/FreelancerDeskTab';
 import SalariedFleetTab from '../components/admin/SalariedFleetTab';
 import StockInventoryTab from '../components/admin/StockInventoryTab';
 import StaffManagementTab from '../components/admin/StaffManagementTab';
+import AllUsersDirectoryTab from '../components/admin/AllUsersDirectoryTab';
 import LabsManagementTab from '../components/admin/LabsManagementTab';
 import PartnerQueueTab from '../components/admin/PartnerQueueTab';
 import FinancialsTab from '../components/admin/FinancialsTab';
@@ -274,6 +275,7 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
     { key: 'STAFF', label: 'Staff', icon: UserCog, badge: '5 Active', category: 'CLINICAL & NETWORK' },
 
     // 4. Growth & Platform Administration
+    { key: 'ALL_USERS', label: 'All Users & Roles', icon: ShieldCheck, badge: 'Unified', category: 'ADMINISTRATION' },
     { key: 'FINANCIALS', label: 'Financials', icon: DollarSign, badge: 'Razorpay', category: 'ADMINISTRATION' },
     { key: 'OFFERS_MGMT', label: 'Offers Zone', icon: Sparkles, badge: 'Live Promo', category: 'ADMINISTRATION' },
     { key: 'OVERVIEW', label: 'Overview', icon: BarChart3, category: 'ADMINISTRATION' },
@@ -866,6 +868,15 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
               initialSubTab={staffSubTab}
               API_BASE={API_BASE}
               safeFetch={safeFetch}
+            />
+          )}
+
+          {/* TAB 7.6: STANDALONE ALL USERS & ROLES DIRECTORY */}
+          {activeTab === 'ALL_USERS' && (
+            <AllUsersDirectoryTab
+              API_BASE={API_BASE}
+              safeFetch={safeFetch}
+              currentUser={user}
             />
           )}
 
