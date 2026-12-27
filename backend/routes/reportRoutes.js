@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { dbStore, saveDbStore } = require('../models/dataStore');
+const { syncPartnerCommissionForOrder } = require('./referralPartnerRoutes');
 
 // GET all processing samples queued for NABL labs
 router.get('/lab/queue', (req, res) => {
@@ -64,6 +65,9 @@ router.post('/lab/submit-results', (req, res) => {
         orderId: order.id,
         patientName: order.patientName || order.careSeekerName,
         patientPhone: order.phone || order.patientPhone,
+        referredByPartnerId: order.referredByPartnerId || null,
+        referredByPartnerName: order.referredByPartnerName || null,
+        patientAccessMode: order.patientAccessMode || 'FULL_PORTAL_ACCESS',
         title: order.items || 'MedMarg Diagnostic Report',
         date: verifiedDate,
         lab: labName,
@@ -82,12 +86,44 @@ router.post('/lab/submit-results', (req, res) => {
         dbStore.reports.unshift(reportData);
     }
 
+    // Unlock referral partner pending commission automatically when report is ready
+    syncPartnerCommissionForOrder(order, pathologistName);
+
     saveDbStore();
 
-    // 🔔 DISPATCH PUSH & EMAIL NOTIFICATIONS TO PATIENT
+    // 🔔 DISPATCH REPORT NOTIFICATIONS (RESPECTING REFERRAL PARTNER & PATIENT ACCESS MODE)
     try {
         const { notificationService } = require('../services/notificationService');
-        notificationService.notifyReportReady(order, reportData);
+        const accessMode = String(order.patientAccessMode || 'FULL_PORTAL_ACCESS').toUpperCase();
+
+        // 1. Always share report notification with the Referral Partner (if referred)
+        if (order.referredByPartnerId) {
+            const partnerRec = (dbStore.referralPartners || []).find(p => p.id === order.referredByPartnerId);
+            const partnerEmail = order.referredByPartnerEmail || partnerRec?.email || '';
+            const partnerReportUrl = `https://medmarg.com/api/v1/reports/${order.id}/download?partnerId=${encodeURIComponent(order.referredByPartnerId)}`;
+
+            notificationService.persistNotification({
+                userId: order.referredByPartnerId,
+                email: partnerEmail,
+                category: 'REPORT_READY',
+                title: `Lab Report Ready: ${order.patientName}`,
+                message: `Report for referred order ${order.id} (${order.items}) is ready to view/download in your Referral Partner Console.`
+            });
+
+            if (partnerEmail) {
+                notificationService.sendEmail({
+                    to: partnerEmail,
+                    subject: `MedMarg Lab Report Ready — ${order.patientName} (${order.id})`,
+                    textContent: `Hello ${order.referredByPartnerName || 'Partner'}, the diagnostic report for ${order.patientName} (${order.id} — ${order.items}) is ready. View/Download: ${partnerReportUrl}`,
+                    htmlContent: `<p>Hello <strong>${order.referredByPartnerName || 'Referral Partner'}</strong>,</p><p>The diagnostic report for your referred patient <strong>${order.patientName}</strong> (Order <strong>${order.id}</strong> — ${order.items}) is now verified and ready.</p><p><a href="${partnerReportUrl}">View / Download Digital Report</a></p>`
+                }).catch(() => {});
+            }
+        }
+
+        // 2. Share with Patient ONLY if Referral Partner granted patient access (FULL_PORTAL_ACCESS or TRACKING_LINK_ONLY)
+        if (accessMode !== 'PARTNER_ONLY') {
+            notificationService.notifyReportReady(order, reportData);
+        }
     } catch (notifErr) {
         console.warn('[Report Submission] Failed to dispatch notifications:', notifErr.message);
     }
@@ -102,7 +138,17 @@ router.post('/lab/submit-results', (req, res) => {
 // DOWNLOAD OFFICIAL FORMATTED PDF/PRINTABLE REPORT
 router.get('/reports/:orderId/download', (req, res) => {
     const { orderId } = req.params;
+    const { partnerId = '', admin = '' } = req.query;
     const order = (dbStore.orders || []).find(o => o.id === orderId);
+
+    // Respect PARTNER_ONLY privacy: block unauthenticated patient download when partner withheld patient access
+    if (order && String(order.patientAccessMode || '').toUpperCase() === 'PARTNER_ONLY') {
+        const isOwnerPartner = partnerId && order.referredByPartnerId && String(partnerId).toLowerCase() === String(order.referredByPartnerId).toLowerCase();
+        const isAdmin = admin === '1' || admin === 'true';
+        if (!isOwnerPartner && !isAdmin) {
+            return res.status(403).send('This diagnostic report is managed exclusively by your referring healthcare provider. Please contact them to receive your report.');
+        }
+    }
     const report = (dbStore.reports || []).find(r => r.orderId === orderId) || (order ? {
         id: order.reportId || `REP-${order.id}`,
         patientName: order.patientName || 'Rahul Sharma',

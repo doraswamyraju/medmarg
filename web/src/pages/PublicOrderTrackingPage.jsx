@@ -55,6 +55,7 @@ export default function PublicOrderTrackingPage({ onNavigateHome, onNavigateLogi
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [needsPhoneVerify, setNeedsPhoneVerify] = useState(false);
+  const [partnerManagedMsg, setPartnerManagedMsg] = useState('');
 
   const fetchOrder = useCallback(async (oid, codeVal, phoneVal) => {
     const cleanOid = String(oid || '').trim();
@@ -70,10 +71,17 @@ export default function PublicOrderTrackingPage({ onNavigateHome, onNavigateLogi
       if (res.ok && data.success && data.order) {
         setOrder(data.order);
         setNeedsPhoneVerify(false);
+        setPartnerManagedMsg('');
       } else {
         setOrder(null);
         setNeedsPhoneVerify(Boolean(data?.requiresVerification));
-        setError(data?.error || 'Unable to find order details.');
+        if (data?.partnerManaged) {
+          setPartnerManagedMsg(data.error || 'This order is managed directly by your healthcare provider.');
+          setError('');
+        } else {
+          setPartnerManagedMsg('');
+          setError(data?.error || 'Unable to find order details.');
+        }
       }
     } catch (err) {
       setError('Unable to reach MedMarg tracking server. Please try again.');
@@ -121,6 +129,12 @@ export default function PublicOrderTrackingPage({ onNavigateHome, onNavigateLogi
               <input required placeholder="Order ID (e.g. MM-RP-4521)" value={orderIdInput} onChange={e => setOrderIdInput(e.target.value)} style={{ padding: '0.7rem', borderRadius: '10px', border: '1px solid #CBD5E1', fontWeight: '700' }} />
               <input placeholder="Last 4 digits of Phone (e.g. 3210)" value={phoneLast4} onChange={e => setPhoneLast4(e.target.value)} style={{ padding: '0.7rem', borderRadius: '10px', border: '1px solid #CBD5E1', fontWeight: '700' }} />
             </div>
+            {partnerManagedMsg && (
+              <div style={{ padding: '0.9rem 1rem', borderRadius: '10px', backgroundColor: '#F0FDFA', border: '1px solid #99F6E4', color: '#134E4A', fontSize: '0.84rem', fontWeight: '700', marginBottom: '0.8rem' }}>
+                <div style={{ fontWeight: '900', marginBottom: '0.2rem' }}>Managed by Your Healthcare Provider</div>
+                <div>{partnerManagedMsg}</div>
+              </div>
+            )}
             {error && (
               <div style={{ padding: '0.7rem 0.9rem', borderRadius: '9px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', fontSize: '0.82rem', fontWeight: '700', marginBottom: '0.8rem' }}>
                 {error}
@@ -202,7 +216,12 @@ export default function PublicOrderTrackingPage({ onNavigateHome, onNavigateLogi
                     <Phone size={13} /> {order.phleboPhone}
                   </div>
                 )}
-                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.45rem', display: 'flex', alignItems: 'flex-start', gap: '0.35rem' }}>
+                <div style={{ fontSize: '0.74rem', fontWeight: '800', color: '#006B70', marginTop: '0.45rem' }}>
+                  {order.pickupType === 'HOSPITAL_PICKUP'
+                    ? `Hospital Pickup${order.hospitalDetails?.hospitalName ? ` — ${order.hospitalDetails.hospitalName}` : ''}${order.hospitalDetails?.wardBed ? ` (${order.hospitalDetails.wardBed})` : ''}`
+                    : order.pickupType === 'CLINIC_PICKUP' ? 'Partner Clinic Pickup' : 'Home Sample Collection'}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.2rem', display: 'flex', alignItems: 'flex-start', gap: '0.35rem' }}>
                   <MapPin size={13} style={{ marginTop: '2px', flexShrink: 0 }} /> {order.address || order.city}
                 </div>
               </div>
@@ -242,7 +261,12 @@ export default function PublicOrderTrackingPage({ onNavigateHome, onNavigateLogi
               </div>
 
               {order.reportUrl && (
-                <a href={order.reportUrl} target="_blank" rel="noreferrer" style={{ marginTop: '1rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.7rem 1.15rem', borderRadius: '10px', backgroundColor: '#059669', color: '#FFF', fontWeight: '800', fontSize: '0.85rem', textDecoration: 'none' }}>
+                <a
+                  href={order.reportUrl.startsWith('http') ? order.reportUrl : `${API_BASE}${order.reportUrl}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ marginTop: '1rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.7rem 1.15rem', borderRadius: '10px', backgroundColor: '#059669', color: '#FFF', fontWeight: '800', fontSize: '0.85rem', textDecoration: 'none' }}
+                >
                   <FileText size={16} /> Download Digital Lab Report (PDF)
                 </a>
               )}

@@ -44,11 +44,37 @@ function defaultWallet() {
     };
 }
 
+const VALID_ACCESS_MODES = ['FULL_PORTAL_ACCESS', 'TRACKING_LINK_ONLY', 'PARTNER_ONLY'];
+const VALID_PICKUP_TYPES = ['HOME_PICKUP', 'HOSPITAL_PICKUP', 'CLINIC_PICKUP'];
+
+function normalizeAccessMode(mode) {
+    const m = String(mode || 'FULL_PORTAL_ACCESS').trim().toUpperCase();
+    return VALID_ACCESS_MODES.includes(m) ? m : 'FULL_PORTAL_ACCESS';
+}
+
+function normalizePickupType(type) {
+    const t = String(type || 'HOME_PICKUP').trim().toUpperCase();
+    return VALID_PICKUP_TYPES.includes(t) ? t : 'HOME_PICKUP';
+}
+
+function parseCoordsFromMapLink(mapLink) {
+    if (!mapLink || typeof mapLink !== 'string') return { lat: null, lng: null };
+    // Match @lat,lng or q=lat,lng or ll=lat,lng
+    const m = mapLink.match(/(?:@|[?&](?:q|ll)=)(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
+    if (m) {
+        const lat = parseFloat(m[1]);
+        const lng = parseFloat(m[2]);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+    }
+    return { lat: null, lng: null };
+}
+
 function ensurePartnerShape(p) {
     if (!p.commercialTerms) p.commercialTerms = defaultCommercialTerms();
     else p.commercialTerms = { ...defaultCommercialTerms(), ...p.commercialTerms };
     if (!p.wallet) p.wallet = defaultWallet();
     else p.wallet = { ...defaultWallet(), ...p.wallet };
+    if (!Array.isArray(p.savedLocations)) p.savedLocations = [];
     if (!p.payoutDetails) {
         p.payoutDetails = {
             method: 'UPI',
@@ -758,6 +784,51 @@ router.put('/payout-details', (req, res) => {
     res.json({ success: true, payoutDetails: partner.payoutDetails, message: 'Payout details updated successfully.' });
 });
 
+// PARTNER SAVED PICKUP LOCATIONS (CLINIC / HOSPITAL / PRACTICE)
+router.post('/locations', (req, res) => {
+    const { partnerId, email, phone, label, pickupType = 'CLINIC_PICKUP', hospitalName = '', address = '', landmark = '', pincode = '517501', city = 'Tirupati', lat = null, lng = null, mapLink = '' } = req.body;
+    const partner = findPartner({ partnerId, email, phone });
+    if (!partner) return res.status(404).json({ success: false, error: 'Referral Partner not found.' });
+    if (!address.trim() && !mapLink.trim()) {
+        return res.status(400).json({ success: false, error: 'Please provide an address or Google Maps link.' });
+    }
+
+    const parsed = (lat && lng) ? { lat: Number(lat), lng: Number(lng) } : parseCoordsFromMapLink(mapLink);
+    const effectiveMapLink = mapLink.trim() || (parsed.lat && parsed.lng ? `https://maps.google.com/?q=${parsed.lat},${parsed.lng}` : '');
+
+    const loc = {
+        id: `PLOC-${Date.now().toString().slice(-6)}`,
+        label: String(label || (pickupType === 'HOSPITAL_PICKUP' ? hospitalName || 'Hospital Pickup' : 'My Clinic / Practice')).trim(),
+        pickupType: normalizePickupType(pickupType),
+        hospitalName: String(hospitalName || '').trim(),
+        address: String(address || '').trim(),
+        landmark: String(landmark || '').trim(),
+        pincode: String(pincode || '517501').trim(),
+        city: String(city || 'Tirupati').trim(),
+        lat: parsed.lat,
+        lng: parsed.lng,
+        mapLink: effectiveMapLink,
+        createdAt: new Date().toISOString()
+    };
+
+    partner.savedLocations.unshift(loc);
+    partner.updatedAt = new Date().toISOString();
+    saveDbStore();
+    return res.status(201).json({ success: true, location: loc, savedLocations: partner.savedLocations, message: `Saved location "${loc.label}".` });
+});
+
+router.delete('/locations/:locId', (req, res) => {
+    const { locId } = req.params;
+    const { partnerId, email, phone } = req.query;
+    const partner = findPartner({ partnerId, email, phone });
+    if (!partner) return res.status(404).json({ success: false, error: 'Referral Partner not found.' });
+
+    partner.savedLocations = (partner.savedLocations || []).filter(l => l.id !== locId);
+    partner.updatedAt = new Date().toISOString();
+    saveDbStore();
+    return res.json({ success: true, savedLocations: partner.savedLocations });
+});
+
 router.get('/catalog', (req, res) => {
     const { partnerId, email, phone, search = '', type = 'ALL' } = req.query;
     const partner = findPartner({ partnerId, email, phone });
@@ -843,6 +914,7 @@ router.get('/patients', (req, res) => {
                 city: c.city || 'Tirupati',
                 address: (c.locations && c.locations[0]?.fullAddress) || c.address || '',
                 pincode: (c.locations && c.locations[0]?.pincode) || c.pincode || '517501',
+                patientAccessMode: normalizeAccessMode(c.patientAccessMode),
                 onboardedAt: c.onboardedAt || c.memberSince || '',
                 ordersCount: pOrders.length,
                 lastOrderDate: pOrders[0]?.date || pOrders[0]?.createdAt || 'No orders yet'
@@ -854,7 +926,19 @@ router.get('/patients', (req, res) => {
 
 router.post('/patients', (req, res) => {
     ensurePartnerStores();
-    const { partnerId, partnerEmail, name, phone, email = '', age = 30, gender = 'Male', city = 'Tirupati', address = '', pincode = '517501' } = req.body;
+    const {
+        partnerId,
+        partnerEmail,
+        name,
+        phone,
+        email = '',
+        age = 30,
+        gender = 'Male',
+        city = 'Tirupati',
+        address = '',
+        pincode = '517501',
+        patientAccessMode = 'FULL_PORTAL_ACCESS'
+    } = req.body;
     const partner = findPartner({ partnerId, email: partnerEmail });
     if (!partner) return res.status(404).json({ success: false, error: 'Referral Partner not found.' });
     if (partner.status !== 'APPROVED') {
@@ -864,6 +948,7 @@ router.post('/patients', (req, res) => {
     const cleanName = String(name || '').trim();
     const phoneDigits = normalizePhoneDigits(phone);
     const emailLower = normalizeEmail(email);
+    const accessMode = normalizeAccessMode(patientAccessMode);
 
     if (!cleanName || phoneDigits.length < 10) {
         return res.status(400).json({ success: false, error: 'Patient Full Name and a valid 10-digit Mobile Number are required.' });
@@ -884,6 +969,7 @@ router.post('/patients', (req, res) => {
             customer.referredByPartnerId = partner.id;
             customer.referredByPartnerName = partner.name;
         }
+        customer.patientAccessMode = accessMode;
         if (address && (!customer.locations || customer.locations.length === 0)) {
             customer.locations = [{ id: `LOC-${Date.now()}`, label: 'Home', fullAddress: address.trim(), pincode: pincode || '517501', isPrimary: true }];
         }
@@ -902,6 +988,7 @@ router.post('/patients', (req, res) => {
             pincode: pincode || '517501',
             referredByPartnerId: partner.id,
             referredByPartnerName: partner.name,
+            patientAccessMode: accessMode,
             onboardedAt: new Date().toISOString(),
             memberSince: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
             locations: [
@@ -911,12 +998,14 @@ router.post('/patients', (req, res) => {
             orderHistory: []
         };
         dbStore.customers.unshift(customer);
+    }
 
-        // Also register in unified dbStore.users so patient can immediately log in via Phone/Email or Google and see their orders!
+    // Create a MedMarg portal login account ONLY if Referral Partner granted FULL_PORTAL_ACCESS!
+    if (accessMode === 'FULL_PORTAL_ACCESS') {
         const existingUser = resolveUnifiedUser({ email: emailLower, phone: formattedPhone });
         if (!existingUser) {
             upsertUnifiedUser({
-                id: custId,
+                id: customer.id,
                 name: cleanName,
                 email: emailLower,
                 phone: formattedPhone,
@@ -934,7 +1023,7 @@ router.post('/patients', (req, res) => {
         module: 'REFERRAL_PARTNER',
         action: alreadyExisted ? 'PATIENT_LINKED' : 'PATIENT_ONBOARDED',
         entityCode: customer.id,
-        details: `${partner.name} (${partner.id}) onboarded patient ${customer.name} (${customer.phone})`
+        details: `${partner.name} (${partner.id}) onboarded patient ${customer.name} (${customer.phone}) [Access: ${accessMode}]`
     });
 
     saveDbStore();
@@ -950,12 +1039,48 @@ router.post('/patients', (req, res) => {
             gender: customer.gender,
             city: customer.city,
             address: (customer.locations && customer.locations[0]?.fullAddress) || customer.address || '',
-            pincode: (customer.locations && customer.locations[0]?.pincode) || customer.pincode || '517501'
+            pincode: (customer.locations && customer.locations[0]?.pincode) || customer.pincode || '517501',
+            patientAccessMode: accessMode
         },
         message: alreadyExisted
-            ? `Existing patient ${customer.name} linked to your Referral Partner roster.`
-            : `Patient ${customer.name} onboarded! They can track orders via link or sign in to MedMarg.`
+            ? `Existing patient ${customer.name} linked (Access: ${accessMode}).`
+            : `Patient ${customer.name} onboarded (Access: ${accessMode}).`
     });
+});
+
+// UPDATE PATIENT DEFAULT ACCESS MODE
+router.put('/patients/:patientId/access', (req, res) => {
+    ensurePartnerStores();
+    const { patientId } = req.params;
+    const { partnerId, partnerEmail, patientAccessMode } = req.body;
+    const partner = findPartner({ partnerId, email: partnerEmail });
+    if (!partner) return res.status(404).json({ success: false, error: 'Referral Partner not found.' });
+
+    const customer = dbStore.customers.find(c => c.id === patientId && c.referredByPartnerId === partner.id);
+    if (!customer) return res.status(404).json({ success: false, error: 'Patient not found in your roster.' });
+
+    const nextMode = normalizeAccessMode(patientAccessMode);
+    customer.patientAccessMode = nextMode;
+    customer.updatedAt = new Date().toISOString();
+
+    if (nextMode === 'FULL_PORTAL_ACCESS') {
+        const existingUser = resolveUnifiedUser({ email: customer.email, phone: customer.phone });
+        if (!existingUser) {
+            upsertUnifiedUser({
+                id: customer.id,
+                name: customer.name,
+                email: customer.email,
+                phone: customer.phone,
+                role: 'PATIENT',
+                organization: `Referred by ${partner.name}`,
+                provider: 'partner_onboarded',
+                status: 'Active'
+            });
+        }
+    }
+
+    saveDbStore();
+    return res.json({ success: true, patientAccessMode: nextMode, message: `Updated ${customer.name}'s access mode to ${nextMode}.` });
 });
 
 // REFERRED ORDERS LIST & BOOKING (WITH WALLET PAYMENT OR DOORSTEP COLLECTION)
@@ -979,12 +1104,17 @@ router.post('/orders', (req, res) => {
         patientPhone,
         patientEmail = '',
         address = '',
+        landmark = '',
         city = 'Tirupati',
         pincode = '517501',
         scheduledDate = 'Today',
         slot = '07:30 AM - 08:30 AM',
         items = [],
         paymentMode = 'DOORSTEP_QR', // 'PARTNER_WALLET' | 'DOORSTEP_QR' | 'ONLINE_LINK'
+        patientAccessMode,           // 'FULL_PORTAL_ACCESS' | 'TRACKING_LINK_ONLY' | 'PARTNER_ONLY'
+        pickupType = 'HOME_PICKUP',  // 'HOME_PICKUP' | 'HOSPITAL_PICKUP' | 'CLINIC_PICKUP'
+        hospitalDetails = null,      // { hospitalName, wardBed, attendantContact }
+        pickupLocation = null,       // { lat, lng, mapLink, landmark }
         notes = ''
     } = req.body;
 
@@ -1003,6 +1133,27 @@ router.post('/orders', (req, res) => {
         return res.status(400).json({ success: false, error: 'Patient Name and a valid 10-digit Mobile Number are required.' });
     }
 
+    const cleanPickupType = normalizePickupType(pickupType);
+    const cleanHospital = cleanPickupType === 'HOSPITAL_PICKUP' ? {
+        hospitalName: String(hospitalDetails?.hospitalName || '').trim(),
+        wardBed: String(hospitalDetails?.wardBed || '').trim(),
+        attendantContact: String(hospitalDetails?.attendantContact || '').trim()
+    } : null;
+
+    if (cleanPickupType === 'HOSPITAL_PICKUP' && !cleanHospital?.hospitalName) {
+        return res.status(400).json({ success: false, error: 'Hospital Name is required when scheduling a Hospital Pickup.' });
+    }
+
+    const rawMapLink = String(pickupLocation?.mapLink || '').trim();
+    const parsedCoords = (pickupLocation?.lat && pickupLocation?.lng)
+        ? { lat: Number(pickupLocation.lat), lng: Number(pickupLocation.lng) }
+        : parseCoordsFromMapLink(rawMapLink);
+    const effectiveMapLink = rawMapLink || (parsedCoords.lat && parsedCoords.lng ? `https://maps.google.com/?q=${parsedCoords.lat},${parsedCoords.lng}` : '');
+
+    if (!String(address || '').trim() && !effectiveMapLink && !cleanHospital?.hospitalName) {
+        return res.status(400).json({ success: false, error: 'Please enter a pickup address or provide a GPS / Google Maps location link.' });
+    }
+
     // 1. Validate & calculate order financials against partner's Admin-approved commercial terms
     const calc = calculateOrderFinancials(items, partner.commercialTerms);
     if (calc.error) {
@@ -1018,12 +1169,14 @@ router.post('/orders', (req, res) => {
         });
     }
 
-    // 3. Ensure patient exists in dbStore.customers so they can track in app too
+    // 3. Ensure patient exists in dbStore.customers
     const formattedPhone = phoneDigits.length === 10 ? `+91 ${phoneDigits}` : String(patientPhone).trim();
     let customer = dbStore.customers.find(c =>
         (patientId && c.id === patientId) ||
         normalizePhoneDigits(c.phone) === phoneDigits
     );
+    const effectiveAccessMode = normalizeAccessMode(patientAccessMode || customer?.patientAccessMode || 'FULL_PORTAL_ACCESS');
+
     if (!customer) {
         customer = {
             id: patientId || `CUST-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -1035,6 +1188,7 @@ router.post('/orders', (req, res) => {
             pincode,
             referredByPartnerId: partner.id,
             referredByPartnerName: partner.name,
+            patientAccessMode: effectiveAccessMode,
             onboardedAt: new Date().toISOString(),
             memberSince: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
             locations: [{ id: `LOC-${Date.now()}`, label: 'Home', fullAddress: address || 'Tirupati, AP', pincode, isPrimary: true }],
@@ -1042,6 +1196,23 @@ router.post('/orders', (req, res) => {
             orderHistory: []
         };
         dbStore.customers.unshift(customer);
+    }
+
+    // Only create a portal login user when FULL_PORTAL_ACCESS is explicitly enabled
+    if (effectiveAccessMode === 'FULL_PORTAL_ACCESS') {
+        const existingUser = resolveUnifiedUser({ email: normalizeEmail(patientEmail || customer.email), phone: formattedPhone });
+        if (!existingUser) {
+            upsertUnifiedUser({
+                id: customer.id,
+                name: cleanName,
+                email: normalizeEmail(patientEmail || customer.email),
+                phone: formattedPhone,
+                role: 'PATIENT',
+                organization: `Referred by ${partner.name}`,
+                provider: 'partner_onboarded',
+                status: 'Active'
+            });
+        }
     }
 
     // 4. Assign zone phlebotomist cleanly (same logic as orderRoutes.js)
@@ -1053,7 +1224,12 @@ router.post('/orders', (req, res) => {
 
     const orderId = `MM-RP-${Math.floor(1000 + Math.random() * 9000)}`;
     const otp = Math.floor(1000 + Math.random() * 9000).toString();
-    const trackingCode = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const allowPublicTrack = effectiveAccessMode !== 'PARTNER_ONLY';
+    const trackingCode = allowPublicTrack ? crypto.randomBytes(4).toString('hex').toUpperCase() : '';
+
+    const fullPickupAddress = cleanPickupType === 'HOSPITAL_PICKUP'
+        ? [cleanHospital.hospitalName, cleanHospital.wardBed ? `Ward/Bed: ${cleanHospital.wardBed}` : '', address, landmark ? `Landmark: ${landmark}` : ''].filter(Boolean).join(', ')
+        : [address || (customer.locations && customer.locations[0]?.fullAddress) || 'Tirupati, AP', landmark ? `Landmark: ${landmark}` : ''].filter(Boolean).join(', ');
 
     const newOrder = {
         id: orderId,
@@ -1065,7 +1241,21 @@ router.post('/orders', (req, res) => {
         patientEmail: normalizeEmail(patientEmail || customer.email),
         city,
         pincode,
-        address: address || (customer.locations && customer.locations[0]?.fullAddress) || 'Tirupati, AP',
+        address: fullPickupAddress,
+        // Pickup Type & Exact GPS/Map Location
+        pickupType: cleanPickupType,
+        hospitalDetails: cleanHospital,
+        pickupLocation: {
+            address: String(address || '').trim(),
+            landmark: String(landmark || pickupLocation?.landmark || '').trim(),
+            pincode,
+            city,
+            lat: parsedCoords.lat,
+            lng: parsedCoords.lng,
+            mapLink: effectiveMapLink
+        },
+        // 3-Level Patient Access Control
+        patientAccessMode: effectiveAccessMode,
         items: calc.validatedItems.map(i => i.name).join(', '),
         itemsDetails: calc.validatedItems,
         // Patient-facing price (shown on customer receipt & public tracking — hides internal B2B margin!)
@@ -1074,6 +1264,8 @@ router.post('/orders', (req, res) => {
         // Internal Referral Partner Accounting
         referredByPartnerId: partner.id,
         referredByPartnerName: partner.name,
+        referredByPartnerEmail: partner.email || '',
+        referredByPartnerPhone: partner.phone || '',
         referredByPartnerProfession: partner.profession,
         referralCodeUsed: partner.referralCode,
         medmargBaseTotal: calc.baseTotal,
@@ -1091,7 +1283,7 @@ router.post('/orders', (req, res) => {
         otp,
         handoverOtp: otp,
         trackingCode,
-        trackingUrl: `https://medmarg.com/track/${orderId}?code=${trackingCode}`,
+        trackingUrl: allowPublicTrack ? `https://medmarg.com/track/${orderId}?code=${trackingCode}` : '',
         slot,
         date: scheduledDate,
         paymentMode,
@@ -1151,6 +1343,50 @@ router.post('/orders', (req, res) => {
             ? `Order ${orderId} booked! ₹${calc.medmargNetCost} deducted from wallet (you keep ₹${calc.partnerEarning} when collecting ₹${calc.patientTotal} from patient).`
             : `Order ${orderId} booked! ₹${calc.partnerEarning} added to Pending Earnings (unlocks after sample collection).`
     });
+});
+
+// UPDATE AN EXISTING REFERRED ORDER'S PATIENT ACCESS MODE
+router.put('/orders/:orderId/access', (req, res) => {
+    ensurePartnerStores();
+    const { orderId } = req.params;
+    const { partnerId, partnerEmail, patientAccessMode } = req.body;
+    const partner = findPartner({ partnerId, email: partnerEmail });
+    if (!partner) return res.status(404).json({ success: false, error: 'Referral Partner not found.' });
+
+    const order = dbStore.orders.find(o => o.id === orderId && o.referredByPartnerId === partner.id);
+    if (!order) return res.status(404).json({ success: false, error: 'Order not found.' });
+
+    const nextMode = normalizeAccessMode(patientAccessMode);
+    order.patientAccessMode = nextMode;
+
+    if (nextMode === 'PARTNER_ONLY') {
+        order.trackingCode = '';
+        order.trackingUrl = '';
+    } else {
+        if (!order.trackingCode) {
+            order.trackingCode = crypto.randomBytes(4).toString('hex').toUpperCase();
+        }
+        order.trackingUrl = `https://medmarg.com/track/${order.id}?code=${order.trackingCode}`;
+        if (nextMode === 'FULL_PORTAL_ACCESS') {
+            const existingUser = resolveUnifiedUser({ email: order.patientEmail, phone: order.phone });
+            if (!existingUser) {
+                upsertUnifiedUser({
+                    id: order.patientId || `CUST-${Math.floor(1000 + Math.random() * 9000)}`,
+                    name: order.patientName,
+                    email: order.patientEmail || '',
+                    phone: order.phone,
+                    role: 'PATIENT',
+                    organization: `Referred by ${partner.name}`,
+                    provider: 'partner_onboarded',
+                    status: 'Active'
+                });
+            }
+        }
+    }
+
+    order.updatedAt = new Date().toISOString();
+    saveDbStore();
+    return res.json({ success: true, order, message: `Order ${order.id} access mode updated to ${nextMode}.` });
 });
 
 // LEDGER & PAYOUT REQUESTS
@@ -1275,6 +1511,16 @@ router.get('/track/:orderId', (req, res) => {
         return res.status(404).json({ success: false, error: 'Order not found. Please check your Order ID.' });
     }
 
+    // Enforce Partner-Only privacy mode (blocks public tracking & report access)
+    if (String(order.patientAccessMode || '').toUpperCase() === 'PARTNER_ONLY') {
+        return res.status(403).json({
+            success: false,
+            partnerManaged: true,
+            referredByPartnerName: order.referredByPartnerName || 'your healthcare provider',
+            error: `This order is managed directly by ${order.referredByPartnerName || 'your healthcare provider'}. Please contact them for sample collection updates and your lab report.`
+        });
+    }
+
     const cleanCode = String(code || '').trim().toUpperCase();
     const phoneDigits = normalizePhoneDigits(phone);
     const orderPhoneDigits = normalizePhoneDigits(order.phone || order.patientPhone);
@@ -1307,6 +1553,9 @@ router.get('/track/:orderId', (req, res) => {
             patientName: order.patientName || order.careSeekerName,
             city: order.city || 'Tirupati',
             address: order.address || '',
+            pickupType: order.pickupType || 'HOME_PICKUP',
+            hospitalDetails: order.hospitalDetails || null,
+            pickupLocation: order.pickupLocation || null,
             date: order.date || 'Today',
             slot: order.slot || 'Scheduled',
             status: order.status || 'ASSIGNED',
@@ -1320,7 +1569,7 @@ router.get('/track/:orderId', (req, res) => {
             handoverOtp: order.handoverOtp || order.otp || '',
             referredByPartnerName: order.referredByPartnerName || null,
             referredByPartnerProfession: order.referredByPartnerProfession || null,
-            reportUrl: order.reportUrl || order.reportPdfUrl || null,
+            reportUrl: order.reportPdfUrl || order.driveReport || order.reportUrl || null,
             createdAt: order.createdAt
         }
     });

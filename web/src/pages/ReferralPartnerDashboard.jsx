@@ -18,10 +18,39 @@ import {
   ShoppingCart,
   UserPlus,
   X,
-  ArrowUpRight,
-  ArrowDownLeft
+  MapPin,
+  Crosshair,
+  Building2,
+  Home,
+  Lock,
+  FileText,
+  BookmarkPlus
 } from 'lucide-react';
 import { API_BASE } from '../data/apiConfig';
+
+const ACCESS_MODES = [
+  {
+    value: 'FULL_PORTAL_ACCESS',
+    short: 'Full MedMarg Access',
+    desc: 'Patient can sign into MedMarg App/Web, track orders & view reports (shared with both).'
+  },
+  {
+    value: 'TRACKING_LINK_ONLY',
+    short: 'Tracking Link Only',
+    desc: 'No MedMarg login account. Patient can only track & download report via shared public link.'
+  },
+  {
+    value: 'PARTNER_ONLY',
+    short: 'No Patient Access (Partner Only)',
+    desc: 'Strictly private. No login, no tracking link, no patient SMS/email — reports come only to you.'
+  }
+];
+
+function accessBadgeStyle(mode) {
+  if (mode === 'PARTNER_ONLY') return { bg: '#FEF2F2', color: '#B91C1C', label: 'Partner Only (Private)' };
+  if (mode === 'TRACKING_LINK_ONLY') return { bg: '#FEF3C7', color: '#B45309', label: 'Tracking Link Only' };
+  return { bg: '#ECFDF5', color: '#047857', label: 'Full MedMarg Access' };
+}
 
 export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout }) {
   const [activeTab, setActiveTab] = useState('SEARCH_BOOK'); // OVERVIEW | SEARCH_BOOK | PATIENTS | ORDERS | WALLET
@@ -42,15 +71,27 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
   const [selectedPatientId, setSelectedPatientId] = useState('');
   const [showOnboardModal, setShowOnboardModal] = useState(false);
   const [onboardForm, setOnboardForm] = useState({
-    name: '', phone: '', email: '', age: '32', gender: 'Male', city: 'Tirupati', address: '', pincode: '517501'
+    name: '', phone: '', email: '', age: '32', gender: 'Male', city: 'Tirupati', address: '', pincode: '517501',
+    patientAccessMode: 'FULL_PORTAL_ACCESS'
   });
   const [onboarding, setOnboarding] = useState(false);
 
-  // Booking Options
+  // Booking Options (Pickup Type, Hospital Details, Exact Location & Patient Access Mode)
   const [bookingSlot, setBookingSlot] = useState('07:30 AM - 08:30 AM');
   const [bookingDate, setBookingDate] = useState('Today');
+  const [pickupType, setPickupType] = useState('HOME_PICKUP'); // HOME_PICKUP | HOSPITAL_PICKUP | CLINIC_PICKUP
   const [bookingAddress, setBookingAddress] = useState('');
+  const [bookingLandmark, setBookingLandmark] = useState('');
   const [bookingPincode, setBookingPincode] = useState('517501');
+  const [hospitalName, setHospitalName] = useState('');
+  const [wardBed, setWardBed] = useState('');
+  const [attendantContact, setAttendantContact] = useState('');
+  const [pickupMapLink, setPickupMapLink] = useState('');
+  const [pickupLat, setPickupLat] = useState(null);
+  const [pickupLng, setPickupLng] = useState(null);
+  const [detectingGps, setDetectingGps] = useState(false);
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [orderAccessMode, setOrderAccessMode] = useState('FULL_PORTAL_ACCESS');
   const [paymentMode, setPaymentMode] = useState('DOORSTEP_QR'); // DOORSTEP_QR | PARTNER_WALLET | ONLINE_LINK
   const [bookingNotes, setBookingNotes] = useState('');
   const [submittingOrder, setSubmittingOrder] = useState(false);
@@ -118,6 +159,7 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
           setSelectedPatientId(patData.patients[0].id);
           setBookingAddress(patData.patients[0].address || '');
           setBookingPincode(patData.patients[0].pincode || '517501');
+          setOrderAccessMode(patData.patients[0].patientAccessMode || 'FULL_PORTAL_ACCESS');
         }
       }
       if (ordData?.success) setOrders(ordData.orders || []);
@@ -228,13 +270,14 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
       const data = await res.json();
       if (res.ok && data.success) {
         setShowOnboardModal(false);
-        setOnboardForm({ name: '', phone: '', email: '', age: '32', gender: 'Male', city: 'Tirupati', address: '', pincode: '517501' });
+        setOnboardForm({ name: '', phone: '', email: '', age: '32', gender: 'Male', city: 'Tirupati', address: '', pincode: '517501', patientAccessMode: 'FULL_PORTAL_ACCESS' });
         showToast(`✅ ${data.message}`);
         await loadAllPartnerData();
         if (data.patient?.id) {
           setSelectedPatientId(data.patient.id);
           setBookingAddress(data.patient.address || '');
           setBookingPincode(data.patient.pincode || '517501');
+          setOrderAccessMode(data.patient.patientAccessMode || 'FULL_PORTAL_ACCESS');
         }
       } else {
         alert(data?.error || 'Could not onboard patient.');
@@ -244,6 +287,142 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
     } finally {
       setOnboarding(false);
     }
+  };
+
+  const handleDetectGpsLocation = () => {
+    if (!navigator.geolocation) {
+      alert('GPS location is not supported by this browser. Please paste a Google Maps link instead.');
+      return;
+    }
+    setDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setPickupLat(lat);
+        setPickupLng(lng);
+        setPickupMapLink(`https://maps.google.com/?q=${lat},${lng}`);
+        setDetectingGps(false);
+        showToast(`📍 GPS location captured (${lat}, ${lng})`);
+      },
+      (err) => {
+        setDetectingGps(false);
+        alert(`Could not detect GPS location (${err.message}). You can paste a Google Maps pin link manually.`);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleSaveCurrentPickupLocation = async () => {
+    if (!bookingAddress.trim() && !pickupMapLink.trim()) {
+      alert('Please enter an address or capture/paste a Google Maps link first.');
+      return;
+    }
+    const defaultLabel = pickupType === 'HOSPITAL_PICKUP' ? (hospitalName || 'Hospital Pickup') : (pickupType === 'CLINIC_PICKUP' ? `${partner?.name || 'My'} Clinic` : 'Saved Location');
+    const label = window.prompt('Save this pickup location as (e.g., My Clinic / Apollo Hospital):', defaultLabel);
+    if (!label || !label.trim()) return;
+
+    setSavingLocation(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/referral/locations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          partnerId: partner?.id || user?.id,
+          email: partner?.email || user?.email,
+          label: label.trim(),
+          pickupType,
+          hospitalName,
+          address: bookingAddress,
+          landmark: bookingLandmark,
+          pincode: bookingPincode,
+          lat: pickupLat,
+          lng: pickupLng,
+          mapLink: pickupMapLink
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`📍 ${data.message}`);
+        await loadAllPartnerData();
+      } else {
+        alert(data?.error || 'Could not save location.');
+      }
+    } catch (err) {
+      alert('Network error while saving location.');
+    } finally {
+      setSavingLocation(false);
+    }
+  };
+
+  const applySavedLocation = (locId) => {
+    const loc = (partner?.savedLocations || []).find(l => l.id === locId);
+    if (!loc) return;
+    setPickupType(loc.pickupType || 'CLINIC_PICKUP');
+    if (loc.hospitalName) setHospitalName(loc.hospitalName);
+    setBookingAddress(loc.address || '');
+    setBookingLandmark(loc.landmark || '');
+    setBookingPincode(loc.pincode || '517501');
+    setPickupLat(loc.lat || null);
+    setPickupLng(loc.lng || null);
+    setPickupMapLink(loc.mapLink || '');
+  };
+
+  const handleChangePatientAccess = async (patientId, nextMode) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/referral/patients/${encodeURIComponent(patientId)}/access`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          partnerId: partner?.id || user?.id,
+          partnerEmail: partner?.email || user?.email,
+          patientAccessMode: nextMode
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`✅ ${data.message}`);
+        await loadAllPartnerData();
+      } else {
+        alert(data?.error || 'Failed to update access mode.');
+      }
+    } catch (err) {
+      alert('Network error.');
+    }
+  };
+
+  const handleChangeOrderAccess = async (orderId, nextMode) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/referral/orders/${encodeURIComponent(orderId)}/access`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          partnerId: partner?.id || user?.id,
+          partnerEmail: partner?.email || user?.email,
+          patientAccessMode: nextMode
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`✅ ${data.message}`);
+        await loadAllPartnerData();
+      } else {
+        alert(data?.error || 'Failed to update order access mode.');
+      }
+    } catch (err) {
+      alert('Network error.');
+    }
+  };
+
+  const getPartnerReportUrl = (ord) => {
+    const raw = ord.reportPdfUrl || ord.driveReport || ord.reportUrl || '';
+    if (!raw) return '';
+    const full = raw.startsWith('http') ? raw : `${API_BASE}${raw}`;
+    if (full.includes('/api/v1/reports/') && !full.includes('partnerId=')) {
+      const sep = full.includes('?') ? '&' : '?';
+      return `${full}${sep}partnerId=${encodeURIComponent(partner?.id || user?.id || '')}`;
+    }
+    return full;
   };
 
   const handleBookOrder = async () => {
@@ -268,6 +447,15 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
       return;
     }
 
+    if (pickupType === 'HOSPITAL_PICKUP' && !hospitalName.trim()) {
+      alert('Please enter the Hospital Name for Hospital Sample Pickup.');
+      return;
+    }
+    if (!bookingAddress.trim() && !pickupMapLink.trim() && !hospitalName.trim()) {
+      alert('Please enter a pickup address or detect/paste a GPS Maps link.');
+      return;
+    }
+
     setSubmittingOrder(true);
     try {
       const res = await fetch(`${API_BASE}/api/v1/referral/orders`, {
@@ -281,11 +469,26 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
           patientPhone: selectedPatient.phone,
           patientEmail: selectedPatient.email || '',
           address: bookingAddress || selectedPatient.address || 'Tirupati, AP',
+          landmark: bookingLandmark,
           city: selectedPatient.city || 'Tirupati',
           pincode: bookingPincode || selectedPatient.pincode || '517501',
           scheduledDate: bookingDate,
           slot: bookingSlot,
           paymentMode,
+          patientAccessMode: orderAccessMode,
+          pickupType,
+          hospitalDetails: pickupType === 'HOSPITAL_PICKUP' ? {
+            hospitalName: hospitalName.trim(),
+            wardBed: wardBed.trim(),
+            attendantContact: attendantContact.trim()
+          } : null,
+          pickupLocation: {
+            address: bookingAddress.trim(),
+            landmark: bookingLandmark.trim(),
+            lat: pickupLat,
+            lng: pickupLng,
+            mapLink: pickupMapLink.trim()
+          },
           notes: bookingNotes,
           items: cart.map(i => ({
             id: i.id,
@@ -617,8 +820,11 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
                     setSelectedPatientId(pid);
                     const p = patients.find(x => x.id === pid);
                     if (p) {
-                      setBookingAddress(p.address || '');
-                      setBookingPincode(p.pincode || '517501');
+                      if (pickupType === 'HOME_PICKUP') {
+                        setBookingAddress(p.address || '');
+                        setBookingPincode(p.pincode || '517501');
+                      }
+                      setOrderAccessMode(p.patientAccessMode || 'FULL_PORTAL_ACCESS');
                     }
                   }}
                   style={{ width: '100%', padding: '0.6rem', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '0.84rem', fontWeight: '700' }}
@@ -672,20 +878,148 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
                 )}
               </div>
 
-              {/* Collection Details */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.55rem' }}>
-                <input placeholder="Collection Date (e.g. Today)" value={bookingDate} onChange={e => setBookingDate(e.target.value)} style={{ padding: '0.55rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.8rem' }} />
-                <select value={bookingSlot} onChange={e => setBookingSlot(e.target.value)} style={{ padding: '0.55rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.8rem' }}>
-                  <option>06:30 AM - 07:30 AM</option>
-                  <option>07:30 AM - 08:30 AM</option>
-                  <option>08:30 AM - 09:30 AM</option>
-                  <option>10:00 AM - 11:30 AM</option>
-                  <option>04:00 PM - 06:00 PM</option>
-                </select>
+              {/* Pickup Type & Location Scheduling (Home / Hospital / Clinic) */}
+              <div style={{ padding: '0.8rem', borderRadius: '11px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <label style={{ fontSize: '0.75rem', fontWeight: '800', color: '#334155' }}>Sample Pickup Location & Schedule</label>
+                  {(partner?.savedLocations || []).length > 0 && (
+                    <select
+                      defaultValue=""
+                      onChange={e => e.target.value && applySavedLocation(e.target.value)}
+                      style={{ padding: '0.28rem 0.5rem', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '0.72rem', fontWeight: '700', backgroundColor: '#FFF' }}
+                    >
+                      <option value="">Use Saved Location...</option>
+                      {(partner?.savedLocations || []).map(l => (
+                        <option key={l.id} value={l.id}>{l.label} ({l.pincode})</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.35rem' }}>
+                  {[
+                    { id: 'HOME_PICKUP', label: 'Home Pickup', icon: Home },
+                    { id: 'HOSPITAL_PICKUP', label: 'Hospital / Ward', icon: Building2 },
+                    { id: 'CLINIC_PICKUP', label: 'My Clinic', icon: MapPin }
+                  ].map(pt => {
+                    const IconC = pt.icon;
+                    const active = pickupType === pt.id;
+                    return (
+                      <button
+                        key={pt.id}
+                        type="button"
+                        onClick={() => {
+                          setPickupType(pt.id);
+                          if (pt.id === 'HOME_PICKUP' && selectedPatient) {
+                            setBookingAddress(selectedPatient.address || '');
+                            setBookingPincode(selectedPatient.pincode || '517501');
+                          } else if (pt.id === 'CLINIC_PICKUP') {
+                            const savedClinic = (partner?.savedLocations || []).find(l => l.pickupType === 'CLINIC_PICKUP');
+                            if (savedClinic) applySavedLocation(savedClinic.id);
+                            else if (partner?.address) setBookingAddress(partner.address);
+                          }
+                        }}
+                        style={{
+                          padding: '0.48rem 0.4rem', borderRadius: '8px', cursor: 'pointer',
+                          border: `1.5px solid ${active ? '#006B70' : '#CBD5E1'}`,
+                          backgroundColor: active ? '#F0FDFA' : '#FFFFFF',
+                          color: active ? '#006B70' : '#475569',
+                          fontWeight: '800', fontSize: '0.72rem',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem'
+                        }}
+                      >
+                        <IconC size={13} /> {pt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {pickupType === 'HOSPITAL_PICKUP' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <input
+                      placeholder="Hospital / Nursing Home Name *"
+                      value={hospitalName}
+                      onChange={e => setHospitalName(e.target.value)}
+                      style={{ padding: '0.52rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.79rem', fontWeight: '700' }}
+                    />
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+                      <input placeholder="Ward / Floor / Room / Bed No." value={wardBed} onChange={e => setWardBed(e.target.value)} style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.78rem' }} />
+                      <input placeholder="Nurse / Attendant Phone" value={attendantContact} onChange={e => setAttendantContact(e.target.value)} style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.78rem' }} />
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+                  <input placeholder="Date (e.g. Today)" value={bookingDate} onChange={e => setBookingDate(e.target.value)} style={{ padding: '0.52rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.79rem' }} />
+                  <select value={bookingSlot} onChange={e => setBookingSlot(e.target.value)} style={{ padding: '0.52rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.79rem' }}>
+                    <option>06:30 AM - 07:30 AM</option>
+                    <option>07:30 AM - 08:30 AM</option>
+                    <option>08:30 AM - 09:30 AM</option>
+                    <option>10:00 AM - 11:30 AM</option>
+                    <option>12:00 PM - 02:00 PM</option>
+                    <option>04:00 PM - 06:00 PM</option>
+                    <option>Urgent / Express Pickup</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.45rem' }}>
+                  <input
+                    placeholder={pickupType === 'HOSPITAL_PICKUP' ? 'Hospital Street / Area Address' : pickupType === 'CLINIC_PICKUP' ? 'Clinic / Practice Full Address' : 'Patient Home Address *'}
+                    value={bookingAddress}
+                    onChange={e => setBookingAddress(e.target.value)}
+                    style={{ padding: '0.52rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.79rem' }}
+                  />
+                  <input placeholder="Pincode" value={bookingPincode} onChange={e => setBookingPincode(e.target.value)} style={{ padding: '0.52rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.79rem' }} />
+                </div>
+
+                <input placeholder="Landmark (e.g. Near RTC Bus Stand / Opp. Pharmacy)" value={bookingLandmark} onChange={e => setBookingLandmark(e.target.value)} style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.78rem' }} />
+
+                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                  <input
+                    placeholder="Google Maps Pin / Location Link (optional)"
+                    value={pickupMapLink}
+                    onChange={e => setPickupMapLink(e.target.value)}
+                    style={{ flex: 1, padding: '0.5rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.77rem' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleDetectGpsLocation}
+                    disabled={detectingGps}
+                    title="Capture current GPS coordinates"
+                    style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', border: 'none', backgroundColor: '#0284C7', color: '#FFF', fontWeight: '800', fontSize: '0.72rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', whiteSpace: 'nowrap' }}
+                  >
+                    <Crosshair size={13} /> {detectingGps ? '...' : 'GPS'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveCurrentPickupLocation}
+                    disabled={savingLocation}
+                    title="Save this location for 1-click reuse"
+                    style={{ padding: '0.5rem 0.6rem', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#FFF', color: '#334155', fontWeight: '700', fontSize: '0.72rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', whiteSpace: 'nowrap' }}
+                  >
+                    <BookmarkPlus size={13} /> Save
+                  </button>
+                </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.55rem' }}>
-                <input placeholder="Home Collection Address" value={bookingAddress} onChange={e => setBookingAddress(e.target.value)} style={{ padding: '0.55rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.8rem' }} />
-                <input placeholder="Pincode" value={bookingPincode} onChange={e => setBookingPincode(e.target.value)} style={{ padding: '0.55rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.8rem' }} />
+
+              {/* 3-Level Patient Access & Report Visibility Control */}
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '800', color: '#334155', marginBottom: '0.35rem' }}>Patient Access & Report Sharing Control</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  {ACCESS_MODES.map(am => (
+                    <label key={am.value} style={{
+                      display: 'flex', alignItems: 'flex-start', gap: '0.48rem', padding: '0.48rem 0.65rem',
+                      borderRadius: '9px', border: `1.5px solid ${orderAccessMode === am.value ? '#006B70' : '#E2E8F0'}`,
+                      backgroundColor: orderAccessMode === am.value ? '#F0FDFA' : '#FFFFFF', cursor: 'pointer'
+                    }}>
+                      <input type="radio" checked={orderAccessMode === am.value} onChange={() => setOrderAccessMode(am.value)} style={{ marginTop: '0.15rem' }} />
+                      <div>
+                        <div style={{ fontWeight: '800', fontSize: '0.76rem', color: '#0F172A' }}>{am.short}</div>
+                        <div style={{ fontSize: '0.69rem', color: '#64748B' }}>{am.desc}</div>
+                      </div>
+                    </label>
+                  ))}
+                </div>
               </div>
 
               {/* Payment Mode */}
@@ -734,7 +1068,7 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
                   fontWeight: '900', fontSize: '0.88rem', cursor: cart.length === 0 ? 'not-allowed' : 'pointer'
                 }}
               >
-                {submittingOrder ? 'Booking Order...' : `Confirm Booking & Generate Tracking Link`}
+                {submittingOrder ? 'Booking Order...' : (orderAccessMode === 'PARTNER_ONLY' ? 'Confirm Private Partner Booking' : 'Confirm Booking & Generate Tracking Link')}
               </button>
             </div>
           </div>
@@ -763,6 +1097,7 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
                       <th style={{ padding: '0.85rem 1rem' }}>Patient</th>
                       <th style={{ padding: '0.85rem 1rem' }}>Contact</th>
                       <th style={{ padding: '0.85rem 1rem' }}>Address</th>
+                      <th style={{ padding: '0.85rem 1rem' }}>MedMarg Access Level</th>
                       <th style={{ padding: '0.85rem 1rem' }}>Orders</th>
                       <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Action</th>
                     </tr>
@@ -780,6 +1115,17 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
                         </td>
                         <td style={{ padding: '0.85rem 1rem', color: '#475569' }}>{p.address || p.city} ({p.pincode})</td>
                         <td style={{ padding: '0.85rem 1rem' }}>
+                          <select
+                            value={p.patientAccessMode || 'FULL_PORTAL_ACCESS'}
+                            onChange={e => handleChangePatientAccess(p.id, e.target.value)}
+                            style={{ padding: '0.35rem 0.5rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.74rem', fontWeight: '800', backgroundColor: '#F8FAFC' }}
+                          >
+                            {ACCESS_MODES.map(am => (
+                              <option key={am.value} value={am.value}>{am.short}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td style={{ padding: '0.85rem 1rem' }}>
                           <div style={{ fontWeight: '800', color: '#006B70' }}>{p.ordersCount || 0} orders</div>
                           <div style={{ fontSize: '0.72rem', color: '#64748B' }}>{p.lastOrderDate}</div>
                         </td>
@@ -789,6 +1135,7 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
                               setSelectedPatientId(p.id);
                               setBookingAddress(p.address || '');
                               setBookingPincode(p.pincode || '517501');
+                              setOrderAccessMode(p.patientAccessMode || 'FULL_PORTAL_ACCESS');
                               setActiveTab('SEARCH_BOOK');
                             }}
                             style={{ padding: '0.45rem 0.85rem', borderRadius: '8px', border: 'none', backgroundColor: '#006B70', color: '#FFF', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer' }}
@@ -820,50 +1167,87 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#475569' }}>
-                      <th style={{ padding: '0.85rem 1rem' }}>Order & Patient</th>
+                      <th style={{ padding: '0.85rem 1rem' }}>Order, Patient & Pickup</th>
                       <th style={{ padding: '0.85rem 1rem' }}>Tests / Packages</th>
-                      <th style={{ padding: '0.85rem 1rem' }}>Patient Quote / Your Profit</th>
-                      <th style={{ padding: '0.85rem 1rem' }}>Order & Earning Status</th>
-                      <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Patient Tracking Link</th>
+                      <th style={{ padding: '0.85rem 1rem' }}>Quote / Profit</th>
+                      <th style={{ padding: '0.85rem 1rem' }}>Status & Access</th>
+                      <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Tracking & Report</th>
                     </tr>
                   </thead>
                   <tbody>
                     {orders.map(ord => {
                       const trackUrl = buildLocalTrackingUrl(ord);
+                      const isPrivate = String(ord.patientAccessMode || '').toUpperCase() === 'PARTNER_ONLY';
+                      const accStyle = accessBadgeStyle(ord.patientAccessMode || 'FULL_PORTAL_ACCESS');
+                      const reportLink = getPartnerReportUrl(ord);
+                      const pickupLabel = ord.pickupType === 'HOSPITAL_PICKUP'
+                        ? `Hospital${ord.hospitalDetails?.hospitalName ? `: ${ord.hospitalDetails.hospitalName}` : ''}${ord.hospitalDetails?.wardBed ? ` (${ord.hospitalDetails.wardBed})` : ''}`
+                        : ord.pickupType === 'CLINIC_PICKUP' ? 'Partner Clinic Pickup' : 'Home Pickup';
                       return (
                         <tr key={ord.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
                           <td style={{ padding: '0.85rem 1rem' }}>
-                            <div style={{ fontWeight: '800' }}>{ord.id}</div>
-                            <div style={{ fontWeight: '700', color: '#0F172A' }}>{ord.patientName}</div>
-                            <div style={{ fontSize: '0.72rem', color: '#64748B' }}>{ord.phone} • {ord.date} ({ord.slot})</div>
+                            <div style={{ fontWeight: '800' }}>{ord.id} • OTP: <span style={{ color: '#006B70' }}>{ord.handoverOtp || ord.otp || '----'}</span></div>
+                            <div style={{ fontWeight: '700', color: '#0F172A' }}>{ord.patientName} ({ord.phone})</div>
+                            <div style={{ fontSize: '0.72rem', color: '#64748B' }}>{ord.date} ({ord.slot}) • <strong>{pickupLabel}</strong></div>
+                            {ord.pickupLocation?.mapLink && (
+                              <a href={ord.pickupLocation.mapLink} target="_blank" rel="noreferrer" style={{ fontSize: '0.71rem', color: '#0284C7', fontWeight: '700', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', marginTop: '0.15rem' }}>
+                                <MapPin size={11} /> Open Map Pin
+                              </a>
+                            )}
                           </td>
-                          <td style={{ padding: '0.85rem 1rem', maxWidth: '240px' }}>{ord.items}</td>
+                          <td style={{ padding: '0.85rem 1rem', maxWidth: '220px' }}>{ord.items}</td>
                           <td style={{ padding: '0.85rem 1rem' }}>
-                            <div>Patient Price: <strong>₹{ord.totalAmount}</strong></div>
-                            <div style={{ color: '#047857', fontWeight: '800', fontSize: '0.76rem' }}>Your Profit: ₹{ord.partnerEarning || 0}</div>
-                            <div style={{ fontSize: '0.71rem', color: '#64748B' }}>{ord.paymentMode}</div>
+                            <div>Patient: <strong>₹{ord.totalAmount}</strong></div>
+                            <div style={{ color: '#047857', fontWeight: '800', fontSize: '0.76rem' }}>Profit: ₹{ord.partnerEarning || 0}</div>
+                            <div style={{ fontSize: '0.7rem', color: '#64748B' }}>{ord.paymentMode}</div>
                           </td>
                           <td style={{ padding: '0.85rem 1rem' }}>
                             <div style={{ fontWeight: '800' }}>{ord.status}</div>
-                            <span style={{
-                              fontSize: '0.7rem', fontWeight: '800', padding: '0.14rem 0.45rem', borderRadius: '6px',
-                              backgroundColor: ord.commissionStatus === 'CREDITED' || ord.commissionStatus === 'SETTLED_VIA_WALLET' ? '#ECFDF5' : '#FEF3C7',
-                              color: ord.commissionStatus === 'CREDITED' || ord.commissionStatus === 'SETTLED_VIA_WALLET' ? '#047857' : '#B45309'
-                            }}>
-                              {ord.commissionStatus}
-                            </span>
+                            <div style={{ marginTop: '0.2rem' }}>
+                              <span style={{
+                                fontSize: '0.68rem', fontWeight: '800', padding: '0.14rem 0.42rem', borderRadius: '6px',
+                                backgroundColor: ord.commissionStatus === 'CREDITED' || ord.commissionStatus === 'SETTLED_VIA_WALLET' ? '#ECFDF5' : '#FEF3C7',
+                                color: ord.commissionStatus === 'CREDITED' || ord.commissionStatus === 'SETTLED_VIA_WALLET' ? '#047857' : '#B45309'
+                              }}>
+                                {ord.commissionStatus}
+                              </span>
+                            </div>
+                            <div style={{ marginTop: '0.35rem' }}>
+                              <select
+                                value={ord.patientAccessMode || 'FULL_PORTAL_ACCESS'}
+                                onChange={e => handleChangeOrderAccess(ord.id, e.target.value)}
+                                style={{ padding: '0.22rem 0.4rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.69rem', fontWeight: '800', backgroundColor: accStyle.bg, color: accStyle.color }}
+                              >
+                                {ACCESS_MODES.map(am => (
+                                  <option key={am.value} value={am.value}>{am.short}</option>
+                                ))}
+                              </select>
+                            </div>
                           </td>
                           <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
                             <div style={{ display: 'inline-flex', gap: '0.35rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                              <button onClick={() => copyText(trackUrl, 'Patient tracking link copied!')} style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#FFF', fontWeight: '700', fontSize: '0.74rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                                <Copy size={12} /> Copy
-                              </button>
-                              <button onClick={() => shareOrderOnWhatsApp(ord)} style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', border: 'none', backgroundColor: '#16A34A', color: '#FFF', fontWeight: '800', fontSize: '0.74rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                                <Send size={12} /> WhatsApp
-                              </button>
-                              <a href={trackUrl} target="_blank" rel="noreferrer" style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', backgroundColor: '#EFF6FF', color: '#1D4ED8', fontWeight: '800', fontSize: '0.74rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                                <ExternalLink size={12} /> Open
-                              </a>
+                              {reportLink && (
+                                <a href={reportLink} target="_blank" rel="noreferrer" style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', backgroundColor: '#059669', color: '#FFF', fontWeight: '800', fontSize: '0.73rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                  <FileText size={12} /> Report PDF
+                                </a>
+                              )}
+                              {isPrivate ? (
+                                <span style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', backgroundColor: '#FEF2F2', color: '#B91C1C', fontWeight: '800', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                  <Lock size={12} /> Private (Partner Only)
+                                </span>
+                              ) : (
+                                <>
+                                  <button onClick={() => copyText(trackUrl, 'Patient tracking link copied!')} style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#FFF', fontWeight: '700', fontSize: '0.73rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                    <Copy size={12} /> Copy
+                                  </button>
+                                  <button onClick={() => shareOrderOnWhatsApp(ord)} style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', border: 'none', backgroundColor: '#16A34A', color: '#FFF', fontWeight: '800', fontSize: '0.73rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                    <Send size={12} /> WhatsApp
+                                  </button>
+                                  <a href={trackUrl} target="_blank" rel="noreferrer" style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', backgroundColor: '#EFF6FF', color: '#1D4ED8', fontWeight: '800', fontSize: '0.73rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                    <ExternalLink size={12} /> Open
+                                  </a>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1060,6 +1444,14 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
                 <input placeholder="Pincode" value={onboardForm.pincode} onChange={e => setOnboardForm({ ...onboardForm, pincode: e.target.value })} style={{ padding: '0.6rem', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
               </div>
               <input placeholder="Home Collection Address" value={onboardForm.address} onChange={e => setOnboardForm({ ...onboardForm, address: e.target.value })} style={{ padding: '0.62rem', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
+              <div>
+                <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: '800', color: '#334155', marginBottom: '0.3rem' }}>Default MedMarg Access for This Patient</label>
+                <select value={onboardForm.patientAccessMode} onChange={e => setOnboardForm({ ...onboardForm, patientAccessMode: e.target.value })} style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontWeight: '700', fontSize: '0.82rem' }}>
+                  {ACCESS_MODES.map(am => (
+                    <option key={am.value} value={am.value}>{am.short}</option>
+                  ))}
+                </select>
+              </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.3rem' }}>
                 <button type="button" onClick={() => setShowOnboardModal(false)} style={{ padding: '0.6rem 1rem', borderRadius: '9px', border: '1px solid #CBD5E1', backgroundColor: '#FFF', fontWeight: '700', cursor: 'pointer' }}>Cancel</button>
                 <button type="submit" disabled={onboarding} style={{ padding: '0.6rem 1.2rem', borderRadius: '9px', border: 'none', backgroundColor: '#006B70', color: '#FFF', fontWeight: '800', cursor: 'pointer' }}>
@@ -1080,18 +1472,28 @@ export default function ReferralPartnerDashboard({ user, onSwitchRole, onLogout 
               <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '900' }}>Order Confirmed — {bookedOrderModal.id}</h3>
             </div>
             <p style={{ fontSize: '0.84rem', color: '#475569', marginTop: 0 }}>
-              Booked for <strong>{bookedOrderModal.patientName}</strong> ({bookedOrderModal.phone}). Share the live tracking link below so they can track their phlebotomist, view handover OTP, and download reports.
+              {bookedOrderModal.patientAccessMode === 'PARTNER_ONLY'
+                ? `Private partner-managed booking confirmed for ${bookedOrderModal.patientName}. No MedMarg login, tracking link, or SMS/email was shared with the patient. Reports will be delivered directly to your console.`
+                : `Booked for ${bookedOrderModal.patientName} (${bookedOrderModal.phone}). Share the live tracking link below so they can track their phlebotomist, view handover OTP, and download reports.`}
             </p>
             <div style={{ padding: '0.85rem', borderRadius: '10px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: '0.8rem', marginBottom: '1rem' }}>
               <div><strong>Patient Price:</strong> ₹{bookedOrderModal.totalAmount}</div>
               <div><strong>Your Profit:</strong> <span style={{ color: '#047857', fontWeight: '800' }}>₹{bookedOrderModal.partnerEarning}</span> ({bookedOrderModal.commissionStatus})</div>
-              <div style={{ marginTop: '0.45rem', wordBreak: 'break-all', color: '#006B70', fontWeight: '700' }}>
-                {buildLocalTrackingUrl(bookedOrderModal)}
-              </div>
+              <div><strong>Handover OTP:</strong> <span style={{ color: '#006B70', fontWeight: '900' }}>{bookedOrderModal.handoverOtp || bookedOrderModal.otp}</span></div>
+              <div><strong>Pickup:</strong> {bookedOrderModal.pickupType?.replace(/_/g, ' ')} — {bookedOrderModal.address}</div>
+              {bookedOrderModal.patientAccessMode !== 'PARTNER_ONLY' && (
+                <div style={{ marginTop: '0.45rem', wordBreak: 'break-all', color: '#006B70', fontWeight: '700' }}>
+                  {buildLocalTrackingUrl(bookedOrderModal)}
+                </div>
+              )}
             </div>
             <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
-              <button onClick={() => shareOrderOnWhatsApp(bookedOrderModal)} style={{ flex: 1, padding: '0.68rem', borderRadius: '10px', border: 'none', backgroundColor: '#16A34A', color: '#FFF', fontWeight: '800', cursor: 'pointer' }}>Share on WhatsApp</button>
-              <button onClick={() => copyText(buildLocalTrackingUrl(bookedOrderModal), 'Tracking link copied!')} style={{ flex: 1, padding: '0.68rem', borderRadius: '10px', border: '1px solid #CBD5E1', backgroundColor: '#FFF', fontWeight: '800', cursor: 'pointer' }}>Copy Tracking Link</button>
+              {bookedOrderModal.patientAccessMode !== 'PARTNER_ONLY' && (
+                <>
+                  <button onClick={() => shareOrderOnWhatsApp(bookedOrderModal)} style={{ flex: 1, padding: '0.68rem', borderRadius: '10px', border: 'none', backgroundColor: '#16A34A', color: '#FFF', fontWeight: '800', cursor: 'pointer' }}>Share on WhatsApp</button>
+                  <button onClick={() => copyText(buildLocalTrackingUrl(bookedOrderModal), 'Tracking link copied!')} style={{ flex: 1, padding: '0.68rem', borderRadius: '10px', border: '1px solid #CBD5E1', backgroundColor: '#FFF', fontWeight: '800', cursor: 'pointer' }}>Copy Tracking Link</button>
+                </>
+              )}
               <button onClick={() => setBookedOrderModal(null)} style={{ width: '100%', padding: '0.6rem', borderRadius: '10px', border: 'none', backgroundColor: '#0F172A', color: '#FFF', fontWeight: '800', cursor: 'pointer' }}>Done</button>
             </div>
           </div>

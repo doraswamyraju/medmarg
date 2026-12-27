@@ -7,9 +7,12 @@ const { uploadFileToGoogleDrive } = require('../services/googleDriveService');
 
 const upload = multer({ storage: multer.memoryStorage() });
 
-// Fetch patient's orders
+// Fetch patient's orders (excludes PARTNER_ONLY and TRACKING_LINK_ONLY orders where patient portal access was disabled)
 router.get('/patient/orders', (req, res) => {
-    const rawOrders = dbStore.orders || [];
+    const rawOrders = (dbStore.orders || []).filter(ord => {
+        const mode = String(ord.patientAccessMode || 'FULL_PORTAL_ACCESS').toUpperCase();
+        return mode !== 'PARTNER_ONLY' && mode !== 'TRACKING_LINK_ONLY';
+    });
     const normalized = rawOrders.map(ord => {
         let itms = ord.items;
         if (typeof itms === 'string') {
