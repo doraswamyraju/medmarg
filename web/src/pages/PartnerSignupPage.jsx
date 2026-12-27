@@ -27,14 +27,14 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
   const [showComingSoon, setShowComingSoon] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
-    category: 'DOCTORS_OPD',
-    type: 'Doctor / In-Clinic OPD Practice',
+    category: 'REFERRAL_PARTNER',
+    type: 'Lab Referral Partner (Doctor / Nurse / Health Professional)',
     contactPerson: '',
     phone: '',
     email: '',
     city: 'Tirupati, AP',
-    specialty: 'Internal Medicine / Family Physician',
-    experience: '8+ Years',
+    specialty: 'Doctor / Nurse / Healthcare Professional',
+    experience: '3+ Years',
     licenseNumber: '',
     address: '',
     notes: '',
@@ -46,6 +46,7 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
   const [successData, setSuccessData] = useState(null);
 
   const categories = [
+    { id: 'REFERRAL_PARTNER', label: 'Lab Referral Partner (Doctor / Nurse / Health Pro)', type: 'Lab Referral Partner', defaultMargin: 'Negotiable' },
     { id: 'DOCTORS_OPD', label: 'Doctor / In-Clinic OPD', type: 'Doctor / OPD Practice', defaultMargin: '20%' },
     { id: 'DIAGNOSTIC_LABS', label: 'Standalone Diagnostic Lab', type: 'Pathology / Diagnostic Center', defaultMargin: '22%' },
     { id: 'RADIOLOGY_MRI', label: 'Radiology & Scan Center (MRI/CT)', type: 'Radiology / Scan Center', defaultMargin: '18%' },
@@ -83,12 +84,32 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/api/v1/auth/signup-partner`, {
+      const isReferralPartner = formData.category === 'REFERRAL_PARTNER';
+      const endpoint = isReferralPartner
+        ? `${API_BASE}/api/v1/referral/register`
+        : `${API_BASE}/api/v1/auth/signup-partner`;
+      const payload = isReferralPartner
+        ? {
+            name: formData.name,
+            email: formData.email,
+            phone: formData.phone,
+            profession: formData.specialty || formData.type || 'Healthcare Professional',
+            qualification: formData.experience || '',
+            registrationNo: formData.licenseNumber || '',
+            organization: formData.contactPerson || formData.name,
+            city: formData.city,
+            address: formData.address,
+            notes: formData.notes
+          }
+        : formData;
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(payload)
       });
-      const data = await safeJson(res);
+      let data = null;
+      try { data = await res.json(); } catch (e) { data = null; }
 
       if (res.ok && data && data.success) {
         setSuccessData(data);

@@ -11,6 +11,7 @@ const ROLE_PRIORITY = {
     SCAN_CENTER: 70,
     DOCTOR: 70,
     PHARMACY: 70,
+    REFERRAL_PARTNER: 65,
     SALARIED_AGENT: 60,
     COLLECTION_AGENT: 60,
     FREELANCER_AGENT: 55,
@@ -28,6 +29,7 @@ const VALID_ROLES = [
     'DIAGNOSTIC_LAB',
     'SCAN_CENTER',
     'PHARMACY',
+    'REFERRAL_PARTNER',
     'ADMIN'
 ];
 
@@ -51,6 +53,7 @@ function normalizeRole(role) {
     if (r === 'FREELANCE_AGENT' || r === 'FREELANCE' || r === 'FREELANCER' || r === 'GIG_AGENT') return 'FREELANCER_AGENT';
     if (r === 'LAB') return 'DIAGNOSTIC_LAB';
     if (r === 'RADIOLOGY' || r === 'SCANS') return 'SCAN_CENTER';
+    if (r === 'REFERRAL' || r === 'PARTNER' || r === 'HEALTHCARE_PARTNER' || r === 'NURSE_PARTNER') return 'REFERRAL_PARTNER';
     if (r === 'CUSTOMER') return 'PATIENT';
     return VALID_ROLES.includes(r) ? r : 'PATIENT';
 }
@@ -65,6 +68,7 @@ function defaultOrgForRole(role) {
         case 'DIAGNOSTIC_LAB': return 'MedMarg Partner Diagnostic Lab';
         case 'SCAN_CENTER': return 'MedMarg Partner Scan & Radiology Center';
         case 'PHARMACY': return 'MedMarg Partner Pharmacy';
+        case 'REFERRAL_PARTNER': return 'MedMarg Healthcare Referral Partner';
         default: return 'MedMarg Healthcare Patient Portal';
     }
 }
@@ -88,6 +92,7 @@ function ensureCollections() {
     if (!dbStore.freelancers) dbStore.freelancers = [];
     if (!dbStore.salariedAgents) dbStore.salariedAgents = [];
     if (!dbStore.partnerQueue) dbStore.partnerQueue = [];
+    if (!dbStore.referralPartners) dbStore.referralPartners = [];
 }
 
 function matchesIdentifier(record, emailLower, phone10, idLower) {
@@ -134,7 +139,8 @@ function findAcrossAllCollections({ email, phone, id, identifier }) {
         staff: filterFn(dbStore.staff),
         freelancers: filterFn(dbStore.freelancers),
         salariedAgents: filterFn(dbStore.salariedAgents),
-        partners: filterFn(dbStore.partnerQueue)
+        partners: filterFn(dbStore.partnerQueue),
+        referralPartners: filterFn(dbStore.referralPartners)
     };
 }
 
@@ -149,6 +155,7 @@ function findDuplicateAccount({ email, phone, excludeId }) {
         ...matches.freelancers.map(r => ({ source: 'freelancers', role: 'FREELANCER_AGENT', record: r })),
         ...matches.salariedAgents.map(r => ({ source: 'salariedAgents', role: 'SALARIED_AGENT', record: r })),
         ...matches.partners.map(r => ({ source: 'partnerQueue', role: partnerCategoryToRole(r.category, r.type), record: r })),
+        ...matches.referralPartners.map(r => ({ source: 'referralPartners', role: 'REFERRAL_PARTNER', record: r })),
         ...matches.customers.map(r => ({ source: 'customers', role: 'PATIENT', record: r }))
     ].filter(item => !excludeId || item.record.id !== excludeId);
 
@@ -172,6 +179,7 @@ function resolveUnifiedUser({ email, phone, id, identifier }) {
         ...matches.freelancers.map(r => ({ col: 'freelancers', r })),
         ...matches.salariedAgents.map(r => ({ col: 'salariedAgents', r })),
         ...matches.partners.map(r => ({ col: 'partnerQueue', r })),
+        ...matches.referralPartners.map(r => ({ col: 'referralPartners', r })),
         ...matches.customers.map(r => ({ col: 'customers', r }))
     ];
 
@@ -192,6 +200,7 @@ function resolveUnifiedUser({ email, phone, id, identifier }) {
         matches.freelancers.forEach(() => candidateRoles.push('FREELANCER_AGENT'));
         matches.salariedAgents.forEach(() => candidateRoles.push('SALARIED_AGENT'));
         matches.partners.forEach(p => candidateRoles.push(partnerCategoryToRole(p.category, p.type)));
+        matches.referralPartners.forEach(() => candidateRoles.push('REFERRAL_PARTNER'));
         matches.customers.forEach(() => candidateRoles.push('PATIENT'));
 
         candidateRoles.sort((a, b) => (ROLE_PRIORITY[b] || 0) - (ROLE_PRIORITY[a] || 0));
@@ -428,6 +437,7 @@ function buildAllUsersDirectory() {
     (dbStore.freelancers || []).forEach(f => registerRecord(f, 'freelancers', 'FREELANCER_AGENT', 'self_signup'));
     (dbStore.salariedAgents || []).forEach(a => registerRecord(a, 'salariedAgents', 'SALARIED_AGENT', 'admin_created'));
     (dbStore.partnerQueue || []).forEach(p => registerRecord(p, 'partnerQueue', partnerCategoryToRole(p.category, p.type), 'partner_signup'));
+    (dbStore.referralPartners || []).forEach(rp => registerRecord(rp, 'referralPartners', 'REFERRAL_PARTNER', 'partner_signup'));
     (dbStore.customers || []).forEach(c => {
         const prov = (c.picture && c.picture.includes('googleusercontent')) || c.googleId ? 'google' : (c.authProvider || null);
         registerRecord(c, 'customers', 'PATIENT', prov);
@@ -693,6 +703,54 @@ function assignUserRole({
                 status: 'APPROVED',
                 assignedMargin: '20%',
                 createdAt: new Date().toISOString()
+            });
+        }
+    } else if (normalizedRole === 'REFERRAL_PARTNER') {
+        const existingRp = dbStore.referralPartners.find(rp => matchesIdentifier(rp, emailLower, phone10, unified.id.toLowerCase()));
+        if (existingRp) {
+            existingRp.status = 'APPROVED';
+            existingRp.updatedAt = new Date().toISOString();
+        } else {
+            const codeBase = (unified.name || 'PARTNER').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 4) || 'MED';
+            dbStore.referralPartners.unshift({
+                id: unified.id,
+                referralCode: `RP-${codeBase}-${Math.floor(100 + Math.random() * 900)}`,
+                name: unified.name,
+                email: unified.email,
+                phone: unified.phone,
+                profession: 'Healthcare Professional',
+                qualification: '',
+                registrationNo: '',
+                organization: effectiveOrg,
+                city: 'Tirupati',
+                status: 'APPROVED',
+                commercialTerms: {
+                    commissionMode: 'PERCENTAGE',
+                    commissionValue: 20,
+                    allowPriceMarkup: true,
+                    markupPartnerSharePercent: 100,
+                    markupCapMode: 'MRP',
+                    markupCapValue: 0,
+                    minPayoutAmount: 500
+                },
+                payoutDetails: {
+                    method: 'UPI',
+                    upiId: '',
+                    accountHolderName: unified.name,
+                    bankName: '',
+                    accountNumber: '',
+                    ifscCode: ''
+                },
+                wallet: {
+                    pendingBalance: 0,
+                    availableBalance: 0,
+                    lockedForPayout: 0,
+                    totalEarned: 0,
+                    totalWithdrawn: 0,
+                    totalSpentOnOrders: 0
+                },
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
             });
         }
     }

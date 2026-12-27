@@ -55,6 +55,7 @@ import SalariedFleetTab from '../components/admin/SalariedFleetTab';
 import StockInventoryTab from '../components/admin/StockInventoryTab';
 import StaffManagementTab from '../components/admin/StaffManagementTab';
 import AllUsersDirectoryTab from '../components/admin/AllUsersDirectoryTab';
+import ReferralPartnersAdminTab from '../components/admin/ReferralPartnersAdminTab';
 import LabsManagementTab from '../components/admin/LabsManagementTab';
 import PartnerQueueTab from '../components/admin/PartnerQueueTab';
 import FinancialsTab from '../components/admin/FinancialsTab';
@@ -271,6 +272,7 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
     // 3. Clinical & Partners
     { key: 'TESTS_MGMT', label: 'Tests', icon: FlaskConical, badge: `${totalCatalogItems || 1093}`, category: 'CLINICAL & NETWORK' },
     { key: 'LABS', label: 'Labs', icon: Building2, badge: `${labPartners.length}`, category: 'CLINICAL & NETWORK' },
+    { key: 'REFERRAL_PARTNERS', label: 'Referral Partners', icon: HeartHandshake, badge: 'Profit Share', category: 'CLINICAL & NETWORK' },
     { key: 'PARTNERS_QUEUE', label: 'Partners', icon: Stethoscope, badge: `${partnerQueue.length}`, category: 'CLINICAL & NETWORK' },
     { key: 'STAFF', label: 'Staff', icon: UserCog, badge: '5 Active', category: 'CLINICAL & NETWORK' },
 
@@ -874,6 +876,15 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
           {/* TAB 7.6: STANDALONE ALL USERS & ROLES DIRECTORY */}
           {activeTab === 'ALL_USERS' && (
             <AllUsersDirectoryTab
+              API_BASE={API_BASE}
+              safeFetch={safeFetch}
+              currentUser={user}
+            />
+          )}
+
+          {/* TAB 7.7: REFERRAL PARTNERS COMMERCIAL NEGOTIATION & PAYOUTS */}
+          {activeTab === 'REFERRAL_PARTNERS' && (
+            <ReferralPartnersAdminTab
               API_BASE={API_BASE}
               safeFetch={safeFetch}
               currentUser={user}

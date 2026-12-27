@@ -77,6 +77,9 @@ const dbStore = {
     customers: [],
     users: [],
     territories: [],
+    referralPartners: [],
+    partnerLedger: [],
+    partnerPayouts: [],
     offers: DEFAULT_OFFERS,
     razorpayOAuth: null
 };
@@ -96,6 +99,9 @@ function loadDbStore() {
         if (!dbStore.customers) dbStore.customers = [];
         if (!dbStore.users) dbStore.users = [];
         if (!dbStore.territories) dbStore.territories = [];
+        if (!dbStore.referralPartners) dbStore.referralPartners = [];
+        if (!dbStore.partnerLedger) dbStore.partnerLedger = [];
+        if (!dbStore.partnerPayouts) dbStore.partnerPayouts = [];
     } catch (err) {
         console.error('[DataStore] Failed to load dbStore.json:', err.message);
     }

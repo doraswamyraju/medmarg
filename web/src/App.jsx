@@ -9,6 +9,8 @@ import PharmacyDashboard from './pages/PharmacyDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import StaffDashboard from './pages/StaffDashboard';
 import PhlebotomistDashboard from './pages/PhlebotomistDashboard';
+import ReferralPartnerDashboard from './pages/ReferralPartnerDashboard';
+import PublicOrderTrackingPage from './pages/PublicOrderTrackingPage';
 import FreelanceSignupPage from './pages/FreelanceSignupPage';
 import PartnerSignupPage from './pages/PartnerSignupPage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
@@ -99,8 +101,16 @@ export default function App() {
     navigateToLogin();
   };
 
-  // 0. Public Legal & Compliance Routes (/privacy, /terms, /support) — Always accessible
+  // 0. Public Legal & Tracking Routes (/privacy, /terms, /support, /track) — Always accessible
   const currentPathname = window.location.pathname.toLowerCase();
+  if (currentPathname.startsWith('/track')) {
+    return (
+      <PublicOrderTrackingPage
+        onNavigateHome={navigateToHome}
+        onNavigateLogin={navigateToLogin}
+      />
+    );
+  }
   if (
     currentPathname.includes('/privacy') ||
     currentPathname.includes('/terms') ||
@@ -143,7 +153,10 @@ export default function App() {
       
       case 'PHARMACY':
         return <PharmacyDashboard user={currentUser} onSwitchRole={handleSwitchRole} onLogout={handleLogout} />;
-      
+
+      case 'REFERRAL_PARTNER':
+        return <ReferralPartnerDashboard user={currentUser} onSwitchRole={handleSwitchRole} onLogout={handleLogout} />;
+
       case 'PATIENT':
       case 'CUSTOMER':
       default:

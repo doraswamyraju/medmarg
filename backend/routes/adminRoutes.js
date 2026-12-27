@@ -12,6 +12,7 @@ const {
     updateUserStatus,
     mergeDuplicateAccounts
 } = require('../services/userDirectoryService');
+const { syncPartnerCommissionForOrder } = require('./referralPartnerRoutes');
 
 // ORDERS MANAGEMENT
 router.get('/orders', (req, res) => {
@@ -51,6 +52,7 @@ router.put('/orders/:id', (req, res) => {
     if (!order) return res.status(404).json({ error: 'Order not found' });
 
     Object.assign(order, req.body, { updatedAt: new Date().toISOString() });
+    syncPartnerCommissionForOrder(order, req.body?.actor || 'Admin');
     saveDbStore();
     res.json({ success: true, order, message: `Order #${id} updated successfully.` });
 });
@@ -1239,6 +1241,7 @@ router.post('/orders/:id/cancel', (req, res) => {
     order.status = 'CANCELLED';
     order.cancellationReason = reason;
     order.cancelledAt = new Date().toISOString();
+    syncPartnerCommissionForOrder(order, 'Admin');
     saveDbStore();
     res.json({ success: true, order, message: `Order #${id} has been cancelled.` });
 });

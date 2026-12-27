@@ -24,6 +24,7 @@ const ROLE_OPTIONS = [
   { value: 'DIAGNOSTIC_LAB', label: 'Diagnostic Lab Partner', color: '#2563EB', bg: '#DBEAFE' },
   { value: 'SCAN_CENTER', label: 'Scan / Radiology Center', color: '#4F46E5', bg: '#E0E7FF' },
   { value: 'PHARMACY', label: 'Pharmacy Partner', color: '#EA580C', bg: '#FFEDD5' },
+  { value: 'REFERRAL_PARTNER', label: 'Referral Partner (Lab Referrals)', color: '#0F766E', bg: '#CCFBF1' },
   { value: 'ADMIN', label: 'Super Admin', color: '#B91C1C', bg: '#FEE2E2' }
 ];
 
@@ -360,7 +361,7 @@ export default function AllUsersDirectoryTab({ API_BASE, safeFetch, currentUser 
           { label: 'Google Sign-In', value: summary.googleUsers, color: '#DC2626', bg: '#FEF2F2' },
           { label: 'Password Enabled', value: summary.passwordUsers, color: '#1D4ED8', bg: '#EFF6FF' },
           { label: 'Staff & Agents', value: (summary.roleCounts?.STAFF || 0) + (summary.roleCounts?.SALARIED_AGENT || 0) + (summary.roleCounts?.FREELANCER_AGENT || 0), color: '#7C3AED', bg: '#F5F3FF' },
-          { label: 'Partners & Doctors', value: (summary.roleCounts?.DOCTOR || 0) + (summary.roleCounts?.DIAGNOSTIC_LAB || 0) + (summary.roleCounts?.SCAN_CENTER || 0) + (summary.roleCounts?.PHARMACY || 0), color: '#059669', bg: '#ECFDF5' },
+          { label: 'Partners & Doctors', value: (summary.roleCounts?.REFERRAL_PARTNER || 0) + (summary.roleCounts?.DOCTOR || 0) + (summary.roleCounts?.DIAGNOSTIC_LAB || 0) + (summary.roleCounts?.SCAN_CENTER || 0) + (summary.roleCounts?.PHARMACY || 0), color: '#059669', bg: '#ECFDF5' },
           { label: 'Patients', value: summary.roleCounts?.PATIENT || 0, color: '#0284C7', bg: '#F0F9FF' }
         ].map((card, idx) => (
           <div key={idx} style={{
