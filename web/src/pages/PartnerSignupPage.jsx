@@ -46,13 +46,13 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
   const [successData, setSuccessData] = useState(null);
 
   const categories = [
-    { id: 'REFERRAL_PARTNER', label: 'Lab Referral Partner (Doctor / Nurse / Health Pro)', type: 'Lab Referral Partner', defaultMargin: 'Negotiable' },
-    { id: 'DOCTORS_OPD', label: 'Doctor / In-Clinic OPD', type: 'Doctor / OPD Practice', defaultMargin: '20%' },
-    { id: 'DIAGNOSTIC_LABS', label: 'Standalone Diagnostic Lab', type: 'Pathology / Diagnostic Center', defaultMargin: '22%' },
-    { id: 'RADIOLOGY_MRI', label: 'Radiology & Scan Center (MRI/CT)', type: 'Radiology / Scan Center', defaultMargin: '18%' },
-    { id: 'HEALTH_COACHES', label: 'Health, Diet & Nutrition Coach', type: 'Wellness / Nutrition Consultant', defaultMargin: '15%' },
-    { id: 'HOSPITAL_CORPORATE', label: 'Hospital / Corporate Health', type: 'Hospital / Factory Tie-up', defaultMargin: '20%' },
-    { id: 'PHARMACY', label: 'Retail Chemist / Pharmacy', type: 'Pharmacy / Retail Dispenser', defaultMargin: '12%' }
+    { id: 'REFERRAL_PARTNER', label: 'Lab Referral Partner (Doctor / Nurse / Health Pro)', type: 'Lab Referral Partner' },
+    { id: 'DOCTORS_OPD', label: 'Doctor / In-Clinic OPD', type: 'Doctor / OPD Practice' },
+    { id: 'DIAGNOSTIC_LABS', label: 'Standalone Diagnostic Lab', type: 'Pathology / Diagnostic Center' },
+    { id: 'RADIOLOGY_MRI', label: 'Radiology & Scan Center (MRI/CT)', type: 'Radiology / Scan Center' },
+    { id: 'HEALTH_COACHES', label: 'Health, Diet & Nutrition Coach', type: 'Wellness / Nutrition Consultant' },
+    { id: 'HOSPITAL_CORPORATE', label: 'Hospital / Corporate Health', type: 'Hospital / Factory Tie-up' },
+    { id: 'PHARMACY', label: 'Retail Chemist / Pharmacy', type: 'Pharmacy / Retail Dispenser' }
   ];
 
   const handleCategoryChange = (catId) => {
@@ -186,11 +186,11 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', fontSize: '0.88rem' }}>
                 <span style={{ color: '#64748B' }}>Category:</span>
-                <strong style={{ color: '#006B70' }}>{successData.partner?.type}</strong>
+                <strong style={{ color: '#006B70' }}>{successData.partner?.profession || successData.partner?.type || 'Referral Partner'}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', fontSize: '0.88rem' }}>
-                <span style={{ color: '#64748B' }}>Assigned Margin:</span>
-                <strong style={{ color: '#16A34A' }}>{successData.partner?.assignedMargin || '20%'} Standard</strong>
+                <span style={{ color: '#64748B' }}>Commercial Terms:</span>
+                <strong style={{ color: '#006B70' }}>Finalized Privately by Admin</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', fontSize: '0.88rem', borderTop: '1px dashed #CBD5E1', marginTop: '0.5rem', paddingTop: '0.5rem' }}>
                 <span style={{ color: '#64748B' }}>Review Status:</span>
@@ -206,7 +206,7 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
                 ← Back to Home
               </button>
               <button
-                onClick={() => setShowComingSoon(true)}
+                onClick={onNavigateLogin}
                 style={{ padding: '0.85rem 1.75rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '12px', fontSize: '0.9rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 4px 15px rgba(0,107,112,0.3)' }}
               >
                 Go to Partner Sign In <ArrowRight size={18} />
@@ -228,7 +228,7 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
               </h1>
 
               <p style={{ color: '#64748B', fontSize: '0.95rem', lineHeight: '1.6', marginBottom: '2rem' }}>
-                Whether you are a consulting physician, independent clinic, standalone pathology lab, or wellness coach, MedMarg powers your practice with 916+ NABL tests and home blood sample collection.
+                Whether you are a doctor, nurse, pharmacist, clinic, or healthcare professional, MedMarg powers your practice with 900+ diagnostic tests, health packages, and doorstep sample collection.
               </p>
 
               {/* Partner Benefits */}
@@ -238,9 +238,9 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
                     <Percent size={22} />
                   </div>
                   <div>
-                    <div style={{ fontWeight: '800', fontSize: '0.92rem', color: '#0F172A' }}>15% - 25% Institutional Referral Margin</div>
+                    <div style={{ fontWeight: '800', fontSize: '0.92rem', color: '#0F172A' }}>Customized Partner Commercial Terms</div>
                     <div style={{ fontSize: '0.8rem', color: '#64748B', marginTop: '0.2rem' }}>
-                      Automated digital ledger, real-time tracking of referred tests, and weekly direct bank/UPI payouts.
+                      Tailored profit-sharing agreed privately during onboarding, with an automated digital wallet ledger and direct bank/UPI payouts.
                     </div>
                   </div>
                 </div>
@@ -250,9 +250,9 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
                     <Truck size={22} />
                   </div>
                   <div>
-                    <div style={{ fontWeight: '800', fontSize: '0.92rem', color: '#0F172A' }}>Free Phlebotomist Doorstep Dispatch</div>
+                    <div style={{ fontWeight: '800', fontSize: '0.92rem', color: '#0F172A' }}>Doorstep Sample Collection Dispatch</div>
                     <div style={{ fontSize: '0.8rem', color: '#64748B', marginTop: '0.2rem' }}>
-                      Your patients get blood draws at home or your clinic premises via our GPS-tracked phlebotomy fleet.
+                      Your patients get convenient home or clinic sample collection via our certified phlebotomy fleet with live order tracking.
                     </div>
                   </div>
                 </div>
@@ -262,9 +262,9 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
                     <ShieldCheck size={22} />
                   </div>
                   <div>
-                    <div style={{ fontWeight: '800', fontSize: '0.92rem', color: '#0F172A' }}>100% NABL & ABDM Certified Results</div>
+                    <div style={{ fontWeight: '800', fontSize: '0.92rem', color: '#0F172A' }}>Accredited Partner Lab Processing</div>
                     <div style={{ fontSize: '0.8rem', color: '#64748B', marginTop: '0.2rem' }}>
-                      Direct digital integration into patient health lockers with longitudinal trending charts and abnormal value alerts.
+                      Reliable diagnostic processing through accredited partner clinical laboratories with fast digital PDF reports and shareable tracking links.
                     </div>
                   </div>
                 </div>
@@ -279,7 +279,7 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
                   Partner Pre-Registration Desk
                 </h2>
                 <p style={{ color: '#64748B', fontSize: '0.85rem', margin: '0.35rem 0 0 0' }}>
-                  Register your medical entity or clinic for referral commissions and lab services.
+                  Register as a healthcare referral partner or diagnostic center. Commercial terms are discussed privately after review.
                 </p>
               </div>
 
@@ -321,9 +321,6 @@ export default function PartnerSignupPage({ onNavigateLogin, onNavigateHome }) {
                           }}
                         >
                           <span>{c.label}</span>
-                          <span style={{ fontSize: '0.7rem', backgroundColor: isSel ? '#006B70' : '#F1F5F9', color: isSel ? '#FFF' : '#64748B', padding: '0.1rem 0.35rem', borderRadius: '4px' }}>
-                            {c.defaultMargin}
-                          </span>
                         </button>
                       );
                     })}
