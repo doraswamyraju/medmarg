@@ -69,6 +69,7 @@ export default function CreateManualOrderModal({
   });
 
   // Catalog Item Search & Basket State
+  const [liveCatalogFallback, setLiveCatalogFallback] = useState(null);
   const [itemSearchQuery, setItemSearchQuery] = useState('');
   const [itemCategoryFilter, setItemCategoryFilter] = useState('ALL'); // 'ALL' | 'TESTS' | 'PROFILES' | 'PACKAGES'
   const [cartItems, setCartItems] = useState([]);
@@ -122,6 +123,27 @@ export default function CreateManualOrderModal({
     loadCustomers();
   }, [isOpen]);
 
+  // Defensive live catalog fetch if parent passed empty catalog
+  useEffect(() => {
+    if (!isOpen) return;
+    const hasItems = (catalog?.tests?.length || 0) + (catalog?.profiles?.length || 0) + (catalog?.packages?.length || 0) > 0;
+    if (hasItems) return;
+
+    Promise.all([
+      safeFetch(`${API_BASE}/api/v1/catalog/packages`, {}, 8000).then(r => r.json()),
+      safeFetch(`${API_BASE}/api/v1/catalog/profiles`, {}, 8000).then(r => r.json()),
+      safeFetch(`${API_BASE}/api/v1/catalog/tests?limit=5000`, {}, 10000).then(r => r.json())
+    ])
+      .then(([pkgs, profs, tsts]) => {
+        setLiveCatalogFallback({
+          packages: pkgs?.packages || [],
+          profiles: profs?.profiles || [],
+          tests: tsts?.tests || []
+        });
+      })
+      .catch(() => {});
+  }, [isOpen, catalog]);
+
   // Click outside to close test search dropdown
   useEffect(() => {
     function handleClickOutside(e) {
@@ -148,22 +170,26 @@ export default function CreateManualOrderModal({
       }).slice(0, 8)
     : [];
 
-  // Filter Catalog Items for Order Cart
-  const testsList = (catalog.tests || []).map(t => ({
+  // Filter Catalog Items for Order Cart (uses parent catalog or live backend fallback)
+  const activeCatalog = ((catalog?.tests?.length || 0) + (catalog?.profiles?.length || 0) + (catalog?.packages?.length || 0) > 0)
+    ? catalog
+    : (liveCatalogFallback || catalog || { tests: [], profiles: [], packages: [] });
+
+  const testsList = (activeCatalog.tests || []).map(t => ({
     ...t,
     type: 'TEST',
     price: Number(t.price || t.mrp || 299),
     displayType: 'Single Test'
   }));
 
-  const profilesList = (catalog.profiles || []).map(p => ({
+  const profilesList = (activeCatalog.profiles || []).map(p => ({
     ...p,
     type: 'PROFILE',
     price: Number(p.price || p.mrp || 699),
     displayType: 'Diagnostic Profile'
   }));
 
-  const packagesList = (catalog.packages || []).map(pkg => ({
+  const packagesList = (activeCatalog.packages || []).map(pkg => ({
     ...pkg,
     type: 'PACKAGE',
     price: Number(pkg.price || pkg.offerPrice || pkg.mrp || 1299),

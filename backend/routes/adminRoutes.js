@@ -458,6 +458,18 @@ router.post('/partners/register', (req, res) => {
     res.status(201).json({ success: true, partner: newPartner });
 });
 
+// SALARIED FLEET & DESIGNATED LABS READ ENDPOINTS (Used by Staff Dispatch Desk)
+router.get('/fleet', (req, res) => {
+    res.json({ success: true, fleet: dbStore.salariedAgents || [] });
+});
+
+router.get('/labs', (req, res) => {
+    const labs = (dbStore.labPartners && dbStore.labPartners.length > 0)
+        ? dbStore.labPartners
+        : [{ id: 'LAB-01', name: 'MedMarg Central Processing Lab', city: 'Tirupati', status: 'ACTIVE' }];
+    res.json({ success: true, labs });
+});
+
 // TERRITORIES DB STORE
 router.get('/territories', (req, res) => {
     res.json({ success: true, territories: dbStore.territories || [] });

@@ -10,10 +10,27 @@ import { API_BASE, safeFetch } from '../data/apiConfig';
 
 export default function StaffDashboard({ user, onSwitchRole, onLogout }) {
   const [activeStaffTab, setActiveStaffTab] = useState('DISPATCH_ORDERS'); // 'DISPATCH_ORDERS' | 'LAB_SAMPLES' | 'LAB_PRICING_CATALOG'
-  const [catalog, setCatalog] = useState(getCatalogState() || initialCatalog);
+  const [catalog, setCatalog] = useState({ tests: [], profiles: [], packages: [] });
   const [labSamples, setLabSamples] = useState([]);
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
   const [syncLogs, setSyncLogs] = useState([]);
+
+  // Fetch live central catalog from backend (so Manual Order & Multi-Lab Catalog Slabs always show live tests/profiles/packages)
+  useEffect(() => {
+    Promise.all([
+      safeFetch(`${API_BASE}/api/v1/catalog/packages`, {}, 8000).then(r => r.json()),
+      safeFetch(`${API_BASE}/api/v1/catalog/profiles`, {}, 8000).then(r => r.json()),
+      safeFetch(`${API_BASE}/api/v1/catalog/tests?limit=5000`, {}, 10000).then(r => r.json())
+    ])
+      .then(([pkgs, profs, tsts]) => {
+        setCatalog({
+          packages: pkgs?.packages || [],
+          profiles: profs?.profiles || [],
+          tests: tsts?.tests || []
+        });
+      })
+      .catch(err => console.error('Failed to load live catalog for Staff Dashboard:', err));
+  }, []);
 
   useEffect(() => {
     safeFetch(`${API_BASE}/api/v1/lab/queue`)
