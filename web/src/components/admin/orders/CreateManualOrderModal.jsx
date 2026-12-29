@@ -1277,7 +1277,7 @@ export default function CreateManualOrderModal({
                   </div>
 
                   <span style={{ fontSize: '0.78rem', color: '#64748B' }}>
-                    Catalog Source: <strong>{catalog.tests?.length || 0}</strong> Tests, <strong>{catalog.profiles?.length || 0}</strong> Profiles, <strong>{catalog.packages?.length || 0}</strong> Packages
+                    Catalog Source: <strong>{activeCatalog.tests?.length || 0}</strong> Tests, <strong>{activeCatalog.profiles?.length || 0}</strong> Profiles, <strong>{activeCatalog.packages?.length || 0}</strong> Packages
                   </span>
                 </div>
 
