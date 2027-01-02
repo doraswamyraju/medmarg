@@ -674,75 +674,75 @@ export default function LiveOrdersDispatchTab({
                       onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#FFFFFF'}
                     >
                       {/* Order ID & Creation Time */}
-                      <td style={{ padding: '1rem 1.25rem' }}>
-                        <div style={{ fontFamily: 'monospace', color: '#006B70', fontWeight: '900', fontSize: '0.88rem' }}>
+                      <td style={{ padding: '0.72rem 0.65rem', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontFamily: 'monospace', color: '#006B70', fontWeight: '900', fontSize: '0.84rem' }}>
                           {ord.id}
                         </div>
-                        <div style={{ fontSize: '0.72rem', color: '#94A3B8', fontWeight: '500', marginTop: '0.15rem' }}>
+                        <div style={{ fontSize: '0.69rem', color: '#94A3B8', fontWeight: '500', marginTop: '0.12rem', maxWidth: '105px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={ord.createdAt || ord.date || 'Today'}>
                           {ord.createdAt || ord.date || 'Today'}
                         </div>
                       </td>
 
                       {/* Patient & Address */}
-                      <td style={{ padding: '1rem' }}>
-                        <div style={{ fontWeight: '800', color: '#0F172A', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                          <span>{ord.patientName || ord.careSeekerName || 'Anonymous Patient'}</span>
+                      <td style={{ padding: '0.72rem 0.55rem' }}>
+                        <div style={{ fontWeight: '800', color: '#0F172A', fontSize: '0.82rem', maxWidth: '155px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {ord.patientName || ord.careSeekerName || 'Anonymous Patient'}
                         </div>
-                        <div style={{ fontSize: '0.76rem', color: '#64748B', display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.15rem' }}>
-                          <Phone size={12} color="#64748B" /> {ord.phone || ord.patientPhone || 'No Phone'}
+                        <div style={{ fontSize: '0.72rem', color: '#64748B', display: 'flex', alignItems: 'center', gap: '0.22rem', marginTop: '0.1rem', whiteSpace: 'nowrap' }}>
+                          <Phone size={11} color="#64748B" /> {ord.phone || ord.patientPhone || 'No Phone'}
                         </div>
-                        <div style={{ fontSize: '0.76rem', color: '#475569', display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.15rem', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ord.address}>
-                          <MapPin size={12} color="#D97706" style={{ flexShrink: 0 }} /> {ord.address || 'Tirupati, AP'}
+                        <div style={{ fontSize: '0.72rem', color: '#475569', display: 'flex', alignItems: 'center', gap: '0.22rem', marginTop: '0.1rem', maxWidth: '155px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ord.address}>
+                          <MapPin size={11} color="#D97706" style={{ flexShrink: 0 }} /> {ord.address || 'Tirupati, AP'}
                         </div>
                       </td>
 
                       {/* Tests & Pricing */}
-                      <td style={{ padding: '1rem' }}>
-                        <div style={{ fontWeight: '700', color: '#0F172A', maxWidth: '230px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={Array.isArray(ord.items) ? ord.items.map(i => i.name || i.title || i).join(', ') : ord.items}>
+                      <td style={{ padding: '0.72rem 0.55rem' }}>
+                        <div style={{ fontWeight: '700', color: '#0F172A', fontSize: '0.81rem', maxWidth: '165px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={Array.isArray(ord.items) ? ord.items.map(i => i.name || i.title || i).join(', ') : ord.items}>
                           {Array.isArray(ord.items) ? ord.items.map(i => i.name || i.title || i).join(', ') : (ord.items || 'Diagnostic Tests')}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.2rem' }}>
-                          <span style={{ fontSize: '0.82rem', color: '#006B70', fontWeight: '900' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.18rem', whiteSpace: 'nowrap' }}>
+                          <span style={{ fontSize: '0.79rem', color: '#006B70', fontWeight: '900' }}>
                             ₹{ord.amount || ord.totalAmount || 0}
                           </span>
-                          <span style={{ fontSize: '0.68rem', backgroundColor: '#F1F5F9', color: '#475569', padding: '1px 6px', borderRadius: '4px', fontWeight: '700' }}>
+                          <span style={{ fontSize: '0.64rem', backgroundColor: '#F1F5F9', color: '#475569', padding: '1px 5px', borderRadius: '4px', fontWeight: '700' }}>
                             {ord.paymentMode || 'DOORSTEP_QR'}
                           </span>
                         </div>
                       </td>
 
                       {/* Phlebotomist Agent */}
-                      <td style={{ padding: '1rem' }}>
-                        <div style={{ color: isUnassigned ? '#DC2626' : '#0F172A', fontWeight: '800', fontSize: '0.84rem' }}>
+                      <td style={{ padding: '0.72rem 0.55rem' }}>
+                        <div style={{ color: isUnassigned ? '#DC2626' : '#0F172A', fontWeight: '800', fontSize: '0.8rem', maxWidth: '125px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={isUnassigned ? 'Unassigned' : (ord.assignedAgent || ord.phleboName)}>
                           {isUnassigned ? '⚠️ Unassigned' : (ord.assignedAgent || ord.phleboName)}
                         </div>
-                        <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '0.1rem' }}>
-                          {ord.slot ? `Slot: ${ord.slot}` : 'Standard Slot'}
+                        <div style={{ fontSize: '0.69rem', color: '#64748B', marginTop: '0.1rem', maxWidth: '125px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ord.slot ? `Slot: ${ord.slot}` : 'Standard Slot'}>
+                          {ord.slot ? ord.slot : 'Standard Slot'}
                         </div>
                       </td>
 
                       {/* Assigned Lab */}
-                      <td style={{ padding: '1rem', color: '#64748B', fontSize: '0.82rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#0284C7', fontWeight: '700' }}>
-                          <Building2 size={13} /> 
-                          <span style={{ maxWidth: '170px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '0.72rem 0.55rem', color: '#64748B', fontSize: '0.78rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: '#0284C7', fontWeight: '700' }} title={ord.lab || ord.labName || 'MedMarg Central Lab'}>
+                          <Building2 size={12} style={{ flexShrink: 0 }} /> 
+                          <span style={{ maxWidth: '115px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {ord.lab || ord.labName || 'MedMarg Central Lab'}
                           </span>
                         </div>
                       </td>
 
                       {/* Doorstep OTP */}
-                      <td style={{ padding: '1rem', fontFamily: 'monospace', color: '#059669', fontWeight: '900' }}>
-                        <span style={{ backgroundColor: '#ECFDF5', padding: '0.25rem 0.55rem', borderRadius: '6px', border: '1px solid #A7F3D0', fontSize: '0.85rem' }}>
+                      <td style={{ padding: '0.72rem 0.45rem', fontFamily: 'monospace', color: '#059669', fontWeight: '900', whiteSpace: 'nowrap' }}>
+                        <span style={{ backgroundColor: '#ECFDF5', padding: '0.2rem 0.45rem', borderRadius: '6px', border: '1px solid #A7F3D0', fontSize: '0.78rem', display: 'inline-block' }}>
                           🔑 {ord.otp || ord.handoverOtp || '----'}
                         </span>
                       </td>
 
                       {/* Status Badge */}
-                      <td style={{ padding: '1rem' }}>
+                      <td style={{ padding: '0.72rem 0.5rem', whiteSpace: 'nowrap' }}>
                         <span style={{
-                          fontSize: '0.72rem',
-                          padding: '0.25rem 0.6rem',
+                          fontSize: '0.68rem',
+                          padding: '0.22rem 0.5rem',
                           borderRadius: '6px',
                           fontWeight: '800',
                           backgroundColor: statusBadge.bg,
@@ -756,31 +756,31 @@ export default function LiveOrdersDispatchTab({
                       </td>
 
                       {/* Quick Actions Dropdown / Group */}
-                      <td style={{ padding: '1rem 1.25rem', textAlign: 'right' }}>
-                        <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end', alignItems: 'center' }}>
+                      <td style={{ padding: '0.72rem 0.65rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', gap: '0.28rem', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'nowrap' }}>
                           {/* Quick View */}
                           <button
                             onClick={() => setViewingOrder(ord)}
                             title="View Full Order Dossier"
-                            style={{ padding: '0.4rem 0.55rem', backgroundColor: '#FFFFFF', color: '#475569', border: '1px solid #CBD5E1', borderRadius: '8px', cursor: 'pointer' }}
+                            style={{ padding: '0.36rem 0.45rem', backgroundColor: '#FFFFFF', color: '#475569', border: '1px solid #CBD5E1', borderRadius: '7px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
                           >
-                            <Eye size={14} />
+                            <Eye size={13} />
                           </button>
 
                           {/* Reassign Agent */}
                           <button 
                             onClick={() => handleOpenReassign(ord)}
                             title="Reassign phlebotomist"
-                            style={{ padding: '0.4rem 0.65rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '8px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                            style={{ padding: '0.36rem 0.55rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '7px', fontSize: '0.72rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
                           >
-                            <UserCheck size={13} color="#FBBF24" /> Reassign
+                            <UserCheck size={12} color="#FBBF24" /> Reassign
                           </button>
 
                           {/* Upload PDF Test Report (Enabled for BOTH Admin & Front Office Assistant) */}
                           <button
                             onClick={() => { setUploadingPdfOrder(ord); setPdfFile(null); }}
                             title={ord.uploadedReportFileName ? `Replace PDF (${ord.uploadedReportFileName})` : 'Upload PDF Test Report'}
-                            style={{ padding: '0.4rem 0.6rem', backgroundColor: ord.reportPdfUrl ? '#ECFDF5' : '#EFF6FF', color: ord.reportPdfUrl ? '#047857' : '#1D4ED8', border: `1px solid ${ord.reportPdfUrl ? '#6EE7B7' : '#BFDBFE'}`, borderRadius: '8px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
+                            style={{ padding: '0.36rem 0.5rem', backgroundColor: ord.reportPdfUrl ? '#ECFDF5' : '#EFF6FF', color: ord.reportPdfUrl ? '#047857' : '#1D4ED8', border: `1px solid ${ord.reportPdfUrl ? '#6EE7B7' : '#BFDBFE'}`, borderRadius: '7px', fontSize: '0.71rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.22rem' }}
                           >
                             <Upload size={12} /> {ord.reportPdfUrl ? 'PDF' : 'Upload PDF'}
                           </button>
@@ -791,7 +791,7 @@ export default function LiveOrdersDispatchTab({
                               target="_blank"
                               rel="noopener noreferrer"
                               title="View Uploaded PDF Report"
-                              style={{ padding: '0.4rem 0.5rem', backgroundColor: '#059669', color: '#FFF', borderRadius: '8px', display: 'inline-flex', alignItems: 'center' }}
+                              style={{ padding: '0.36rem 0.45rem', backgroundColor: '#059669', color: '#FFF', borderRadius: '7px', display: 'inline-flex', alignItems: 'center' }}
                             >
                               <FileText size={13} />
                             </a>
@@ -802,7 +802,7 @@ export default function LiveOrdersDispatchTab({
                             <button 
                               onClick={() => handleOpenEdit(ord)}
                               title="Edit patient/test information"
-                              style={{ padding: '0.4rem 0.55rem', backgroundColor: '#F1F5F9', color: '#0284C7', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
+                              style={{ padding: '0.36rem 0.45rem', backgroundColor: '#F1F5F9', color: '#0284C7', border: '1px solid #CBD5E1', borderRadius: '7px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
                             >
                               <Edit3 size={13} />
                             </button>
@@ -815,7 +815,7 @@ export default function LiveOrdersDispatchTab({
                               setRescheduleData({ date: ord.date || '', slot: ord.slot || '07:30 AM - 08:30 AM', reason: 'Customer requested reschedule' });
                             }}
                             title="Reschedule booking slot"
-                            style={{ padding: '0.4rem 0.55rem', backgroundColor: '#F8FAFC', color: '#D97706', border: '1px solid #FDE68A', borderRadius: '8px', cursor: 'pointer' }}
+                            style={{ padding: '0.36rem 0.45rem', backgroundColor: '#F8FAFC', color: '#D97706', border: '1px solid #FDE68A', borderRadius: '7px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
                           >
                             <Calendar size={13} />
                           </button>
@@ -825,7 +825,7 @@ export default function LiveOrdersDispatchTab({
                             <button 
                               onClick={() => setDeletingOrder(ord)}
                               title="Delete Order Permanently"
-                              style={{ padding: '0.4rem 0.55rem', backgroundColor: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA', borderRadius: '8px', cursor: 'pointer' }}
+                              style={{ padding: '0.36rem 0.45rem', backgroundColor: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA', borderRadius: '7px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
                             >
                               <Trash2 size={13} />
                             </button>

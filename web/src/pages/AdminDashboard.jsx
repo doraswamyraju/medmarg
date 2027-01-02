@@ -38,7 +38,10 @@ import {
   X as CloseIcon,
   UserPlus,
   Building,
-  UserCheck as UserCheckIcon
+  UserCheck as UserCheckIcon,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import initialCatalog from '../data/catalogData.json';
 import { getCatalogState, saveCatalogState } from '../data/catalogStore';
@@ -260,29 +263,51 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
   const navMenuItems = [
     // 1. Core Daily Operations
     { key: 'LIVE_ORDERS', label: 'Orders', icon: Package, badge: `${orders.length}`, category: 'OPERATIONS' },
-    { key: 'GPS_RADAR', label: 'Tracking', icon: Navigation, badge: 'Live GPS', category: 'OPERATIONS' },
-    { key: 'CUSTOMERS', label: 'Customers', icon: Users, badge: 'Care Seekers', category: 'OPERATIONS' },
+    { key: 'GPS_RADAR', label: 'Tracking', icon: Navigation, badge: 'Live', category: 'OPERATIONS' },
+    { key: 'CUSTOMERS', label: 'Customers', icon: Users, badge: 'Patients', category: 'OPERATIONS' },
     
     // 2. Fleet, Network & Indents
     { key: 'SALARIED_FLEET', label: 'Fleet', icon: Truck, badge: `${salariedAgents.length}`, category: 'FLEET & LOGISTICS' },
     { key: 'FREELANCERS', label: 'Freelancers', icon: Briefcase, badge: pendingFreelancerCount > 0 ? `${pendingFreelancerCount} Pending` : null, category: 'FLEET & LOGISTICS' },
-    { key: 'INVENTORY', label: 'Inventory', icon: Boxes, badge: `${indents.filter(i => i.status === 'PENDING_APPROVAL').length || 1}`, category: 'FLEET & LOGISTICS' },
+    { key: 'INVENTORY', label: 'Inventory', icon: Boxes, badge: `${indents.filter(i => i.status === 'PENDING_APPROVAL').length || ''}` || null, category: 'FLEET & LOGISTICS' },
     { key: 'TERRITORY_MGMT', label: 'Territories', icon: Compass, badge: `${territories.length} Zones`, category: 'FLEET & LOGISTICS' },
 
     // 3. Clinical & Partners
     { key: 'TESTS_MGMT', label: 'Tests', icon: FlaskConical, badge: `${totalCatalogItems || 1093}`, category: 'CLINICAL & NETWORK' },
     { key: 'LABS', label: 'Labs', icon: Building2, badge: `${labPartners.length}`, category: 'CLINICAL & NETWORK' },
-    { key: 'REFERRAL_PARTNERS', label: 'Referral Partners', icon: HeartHandshake, badge: 'Profit Share', category: 'CLINICAL & NETWORK' },
+    { key: 'REFERRAL_PARTNERS', label: 'Referral Partners', icon: HeartHandshake, badge: 'B2B', category: 'CLINICAL & NETWORK' },
     { key: 'PARTNERS_QUEUE', label: 'Partners', icon: Stethoscope, badge: `${partnerQueue.length}`, category: 'CLINICAL & NETWORK' },
-    { key: 'STAFF', label: 'Staff', icon: UserCog, badge: '5 Active', category: 'CLINICAL & NETWORK' },
+    { key: 'STAFF', label: 'Staff', icon: UserCog, badge: 'Active', category: 'CLINICAL & NETWORK' },
 
     // 4. Growth & Platform Administration
     { key: 'ALL_USERS', label: 'All Users & Roles', icon: ShieldCheck, badge: 'Unified', category: 'ADMINISTRATION' },
-    { key: 'FINANCIALS', label: 'Financials', icon: DollarSign, badge: 'Razorpay', category: 'ADMINISTRATION' },
-    { key: 'OFFERS_MGMT', label: 'Offers Zone', icon: Sparkles, badge: 'Live Promo', category: 'ADMINISTRATION' },
+    { key: 'FINANCIALS', label: 'Financials', icon: DollarSign, badge: 'Ledger', category: 'ADMINISTRATION' },
+    { key: 'OFFERS_MGMT', label: 'Offers Zone', icon: Sparkles, badge: 'Promo', category: 'ADMINISTRATION' },
     { key: 'OVERVIEW', label: 'Overview', icon: BarChart3, category: 'ADMINISTRATION' },
     { key: 'AUDIT_BACKUPS', label: 'Audit & Backup', icon: Database, badge: 'Security', category: 'ADMINISTRATION' }
   ];
+
+  const ADMIN_TAB_SUBTITLES = {
+    LIVE_ORDERS: 'Monitor bookings, dispatch phlebotomists, route samples & upload verified PDF reports',
+    GPS_RADAR: 'Real-time doorstep phlebotomist tracking, cold-chain temperature & territory radar',
+    CUSTOMERS: 'Unified patient directory, diagnostic order history & care seeker dossiers',
+    SALARIED_FLEET: 'Manage salaried phlebotomists, daily sample quotas & active shift status',
+    FREELANCERS: 'Approve freelancer KYC applications, broadcast doorstep jobs & settle payouts',
+    INVENTORY: 'Central consumable stock, GRN purchases, agent bags, indents & vendor master',
+    TERRITORY_MGMT: 'Define service pincode polygons, hub zones & primary fleet assignment',
+    TESTS_MGMT: 'Single biomarker tests, diagnostic profiles, health packages & multi-lab pricing slabs',
+    LABS: 'Configure designated NABL processing hubs, margins & lab routing rules',
+    REFERRAL_PARTNERS: 'Negotiate doctor/nurse profit-sharing slabs, markup rules & wallet payouts',
+    PARTNERS_QUEUE: 'Review incoming diagnostic lab, clinic, OPD & institutional partner inquiries',
+    STAFF: 'Manage MedMarg Front Office Assistants, Salaried Phlebotomists & timed permissions',
+    ALL_USERS: 'Single source of truth across Google, Apple & Email signups with instant role control',
+    FINANCIALS: 'Track doorstep QR, online Razorpay settlements & revenue reconciliation',
+    OFFERS_MGMT: 'Publish home screen promo banners, coupon codes & community health drives',
+    OVERVIEW: 'Executive KPIs across orders, active fleet, partner network & diagnostic volume',
+    AUDIT_BACKUPS: 'Inspect mutation audit trails and manage zero-data-loss JSON backups'
+  };
+
+  const userInitial = (user?.name || 'A').trim().charAt(0).toUpperCase();
 
   // Inventory Sub-menu Items (Rendered inside Sidebar Drawer)
   const inventorySubMenuItems = [
@@ -298,7 +323,7 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
 
   // Freelancer Sub-menu Items (Rendered inside Sidebar Drawer)
   const freelancerSubMenuItems = [
-    { key: 'KYC_VERIFICATION', label: '1. KYC & Verify', icon: ShieldCheck, badge: `${freelancers.filter(f => f.status === 'PENDING_VERIFICATION').length || null}`, badgeColor: '#F59E0B' },
+    { key: 'KYC_VERIFICATION', label: '1. KYC & Verify', icon: ShieldCheck, badge: freelancers.filter(f => f.status === 'PENDING_VERIFICATION').length || null, badgeColor: '#F59E0B' },
     { key: 'BROADCAST_ORDERS', label: '2. Broadcast Tasks', icon: Send },
     { key: 'WALLET_PAYOUTS', label: '3. Wallet & Payouts', icon: DollarSign },
     { key: 'PERFORMANCE_SLA', label: '4. Ratings & Quality', icon: Star }
@@ -330,13 +355,14 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
   ];
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#F8FAFC', color: '#0F172A', fontFamily: 'Inter, system-ui, sans-serif' }}>
+    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#EDF2F7', color: '#0F172A', fontFamily: 'Inter, system-ui, sans-serif' }}>
       
-      {/* 1. SUPER ADMIN SIDEBAR */}
+      {/* 1. HIGH-CONTRAST DEEP EMERALD-SLATE SUPER ADMIN SIDEBAR */}
       <aside style={{ 
-        width: sidebarCollapsed ? '80px' : '260px', 
-        backgroundColor: '#FFFFFF', 
-        borderRight: '1px solid #E2E8F0', 
+        width: sidebarCollapsed ? '78px' : '268px', 
+        background: 'linear-gradient(180deg, #06292B 0%, #0A3C3F 52%, #072629 100%)', 
+        color: '#E2E8F0',
+        borderRight: '1px solid rgba(255,255,255,0.08)', 
         display: 'flex', 
         flexDirection: 'column', 
         transition: 'width 0.2s ease',
@@ -344,34 +370,76 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
         top: 0,
         height: '100vh',
         zIndex: 100,
-        boxShadow: '4px 0 20px rgba(0,0,0,0.03)'
+        boxShadow: '6px 0 28px rgba(6, 41, 43, 0.22)',
+        flexShrink: 0
       }}>
         {/* Brand Header */}
-        <div style={{ padding: '1.25rem', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: sidebarCollapsed ? 'center' : 'space-between', backgroundColor: '#FFFFFF' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <div style={{ backgroundColor: '#F8FAFC', padding: '4px 8px', borderRadius: '10px', display: 'flex', alignItems: 'center', border: '1px solid #E2E8F0' }}>
-              <img src="/logo.png" alt="MedMarg" style={{ height: '28px', objectFit: 'contain' }} />
+        <div style={{ 
+          padding: '1.15rem 1.05rem', 
+          borderBottom: '1px solid rgba(255,255,255,0.1)', 
+          display: 'flex', 
+          alignItems: 'center', 
+          justifyContent: sidebarCollapsed ? 'center' : 'space-between',
+          gap: '0.5rem'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', minWidth: 0 }}>
+            <div style={{ 
+              backgroundColor: '#FFFFFF', 
+              padding: '5px 8px', 
+              borderRadius: '10px', 
+              display: 'flex', 
+              alignItems: 'center',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+              flexShrink: 0
+            }}>
+              <img src="/logo.png" alt="MedMarg" style={{ height: '24px', objectFit: 'contain' }} />
             </div>
             {!sidebarCollapsed && (
-              <div>
-                <span style={{ fontSize: '0.72rem', backgroundColor: '#FEF3C7', color: '#B45309', padding: '0.15rem 0.45rem', borderRadius: '4px', fontWeight: '900', display: 'block', width: 'fit-content' }}>
+              <div style={{ minWidth: 0 }}>
+                <span style={{ 
+                  fontSize: '0.64rem', 
+                  backgroundColor: '#FBBF24', 
+                  color: '#06292B', 
+                  padding: '0.14rem 0.48rem', 
+                  borderRadius: '5px', 
+                  fontWeight: '900', 
+                  letterSpacing: '0.05em',
+                  display: 'inline-block'
+                }}>
                   SUPER ADMIN
                 </span>
-                <span style={{ fontSize: '0.78rem', color: '#64748B', fontWeight: '700' }}>Master Hub</span>
+                <div style={{ fontSize: '0.77rem', color: '#99F6E4', fontWeight: '700', marginTop: '0.15rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  Master Command Hub
+                </div>
               </div>
             )}
           </div>
           
-          <button 
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            style={{ background: 'none', border: 'none', color: '#64748B', cursor: 'pointer', fontSize: '1rem', padding: '0.2rem' }}
-          >
-            {sidebarCollapsed ? '→' : '←'}
-          </button>
+          {!sidebarCollapsed && (
+            <button 
+              onClick={() => setSidebarCollapsed(true)}
+              title="Collapse Sidebar"
+              style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', color: '#99F6E4', cursor: 'pointer', padding: '0.32rem', display: 'flex' }}
+            >
+              <PanelLeftClose size={15} />
+            </button>
+          )}
         </div>
 
+        {sidebarCollapsed && (
+          <div style={{ padding: '0.6rem 0', display: 'flex', justifyContent: 'center', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+            <button
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand Sidebar"
+              style={{ background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '8px', color: '#FBBF24', cursor: 'pointer', padding: '0.35rem', display: 'flex' }}
+            >
+              <PanelLeftOpen size={16} />
+            </button>
+          </div>
+        )}
+
         {/* Navigation Items */}
-        <nav style={{ flex: 1, padding: '0.85rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', overflowY: 'auto' }}>
+        <nav style={{ flex: 1, padding: '0.75rem 0.7rem', display: 'flex', flexDirection: 'column', gap: '0.2rem', overflowY: 'auto' }}>
           {navMenuItems.map((item, idx) => {
             const IconComp = item.icon;
             const isInventory = item.key === 'INVENTORY';
@@ -395,12 +463,12 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
               <div key={item.key} style={{ display: 'flex', flexDirection: 'column' }}>
                 {showCategoryHeader && (
                   <div style={{
-                    fontSize: '0.66rem',
+                    fontSize: '0.63rem',
                     fontWeight: '900',
-                    color: '#94A3B8',
-                    letterSpacing: '0.08em',
+                    color: 'rgba(153, 246, 228, 0.55)',
+                    letterSpacing: '0.1em',
                     textTransform: 'uppercase',
-                    padding: '0.75rem 0.6rem 0.35rem 0.6rem'
+                    padding: idx === 0 ? '0.25rem 0.65rem 0.3rem' : '0.85rem 0.65rem 0.3rem'
                   }}>
                     {item.category}
                   </div>
@@ -449,43 +517,54 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.75rem',
-                    padding: '0.62rem 0.85rem',
-                    borderRadius: '10px',
-                    border: 'none',
-                    backgroundColor: isActive ? '#006B70' : 'transparent',
-                    color: isActive ? '#FFFFFF' : '#475569',
+                    gap: '0.72rem',
+                    padding: '0.6rem 0.8rem',
+                    borderRadius: '11px',
+                    border: isActive ? '1px solid rgba(94, 234, 212, 0.35)' : '1px solid transparent',
+                    borderLeft: isActive && !sidebarCollapsed ? '3px solid #FBBF24' : '1px solid transparent',
+                    background: isActive
+                      ? 'linear-gradient(135deg, rgba(13, 148, 136, 0.92) 0%, rgba(0, 107, 112, 0.95) 100%)'
+                      : 'transparent',
+                    color: isActive ? '#FFFFFF' : '#CBD5E1',
                     fontWeight: isActive ? '800' : '600',
-                    fontSize: '0.85rem',
+                    fontSize: '0.83rem',
                     cursor: 'pointer',
                     textAlign: 'left',
                     transition: 'all 0.15s ease',
                     justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
                     width: '100%',
-                    boxShadow: isActive ? '0 4px 12px rgba(0, 107, 112, 0.22)' : 'none'
+                    boxShadow: isActive ? '0 6px 16px rgba(0, 0, 0, 0.24)' : 'none'
                   }}
                   onMouseEnter={(e) => {
-                    if (!isActive) e.currentTarget.style.backgroundColor = '#F1F5F9';
+                    if (!isActive) e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
                   }}
                   onMouseLeave={(e) => {
-                    if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
+                    if (!isActive) e.currentTarget.style.background = 'transparent';
                   }}
                 >
                   {IconComp && (
                     <IconComp 
                       size={17} 
-                      color={isActive ? '#FBBF24' : '#64748B'} 
+                      color={isActive ? '#FDE047' : '#5EEAD4'} 
                       style={{ flexShrink: 0, minWidth: '17px', minHeight: '17px' }} 
                     />
                   )}
                   {!sidebarCollapsed && <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</span>}
                   {!sidebarCollapsed && !!item.badge && (
-                    <span style={{ fontSize: '0.68rem', backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#F1F5F9', color: isActive ? '#FFFFFF' : '#475569', padding: '0.12rem 0.4rem', borderRadius: '6px', fontWeight: '800', flexShrink: 0 }}>
+                    <span style={{
+                      fontSize: '0.65rem',
+                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.1)',
+                      color: isActive ? '#FFFFFF' : '#99F6E4',
+                      padding: '0.12rem 0.44rem',
+                      borderRadius: '6px',
+                      fontWeight: '800',
+                      flexShrink: 0
+                    }}>
                       {item.badge}
                     </span>
                   )}
                   {!sidebarCollapsed && hasSubmenu && (
-                    <span style={{ marginLeft: '0.2rem', color: isActive ? '#FFFFFF' : '#94A3B8' }}>
+                    <span style={{ marginLeft: '0.1rem', color: isActive ? '#FFFFFF' : '#94A3B8', display: 'flex' }}>
                       {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                     </span>
                   )}
@@ -494,14 +573,14 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                 {/* Sub Tabs Inside Sidebar for Inventory */}
                 {isInventory && inventoryExpanded && !sidebarCollapsed && (
                   <div style={{
-                    marginLeft: '1.25rem',
-                    paddingLeft: '0.6rem',
-                    borderLeft: '2px solid #E2E8F0',
-                    marginTop: '0.25rem',
+                    marginLeft: '1.15rem',
+                    paddingLeft: '0.65rem',
+                    borderLeft: '2px solid rgba(94, 234, 212, 0.25)',
+                    marginTop: '0.28rem',
                     marginBottom: '0.35rem',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.2rem'
+                    gap: '0.18rem'
                   }}>
                     {inventorySubMenuItems.map(sub => {
                       const SubIcon = sub.icon;
@@ -510,30 +589,30 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                         <button
                           key={sub.key}
                           onClick={() => {
-                            setActiveTab('INVENTORY');
+                            handleTabChange('INVENTORY');
                             setInventorySubTab(sub.key);
                           }}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '0.6rem',
-                            padding: '0.45rem 0.75rem',
+                            gap: '0.55rem',
+                            padding: '0.44rem 0.7rem',
                             borderRadius: '8px',
                             border: 'none',
-                            backgroundColor: isSubActive ? '#E0F2FE' : 'transparent',
-                            color: isSubActive ? '#006B70' : '#64748B',
+                            backgroundColor: isSubActive ? 'rgba(251, 191, 36, 0.16)' : 'transparent',
+                            color: isSubActive ? '#FDE047' : '#CBD5E1',
                             fontWeight: isSubActive ? '800' : '600',
-                            fontSize: '0.78rem',
+                            fontSize: '0.76rem',
                             cursor: 'pointer',
                             textAlign: 'left',
                             transition: 'all 0.12s ease',
                             width: '100%'
                           }}
                         >
-                          <SubIcon size={14} color={isSubActive ? '#006B70' : '#94A3B8'} />
+                          <SubIcon size={13} color={isSubActive ? '#FDE047' : '#5EEAD4'} />
                           <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub.label}</span>
                           {sub.badge && (
-                            <span style={{ fontSize: '0.65rem', backgroundColor: sub.badgeColor || '#006B70', color: '#FFF', padding: '0.1rem 0.35rem', borderRadius: '6px', fontWeight: '800' }}>
+                            <span style={{ fontSize: '0.63rem', backgroundColor: sub.badgeColor || '#14B8A6', color: '#FFF', padding: '0.08rem 0.36rem', borderRadius: '6px', fontWeight: '800' }}>
                               {sub.badge}
                             </span>
                           )}
@@ -546,14 +625,14 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                 {/* Sub Tabs Inside Sidebar for Freelancers */}
                 {isFreelancers && freelancersExpanded && !sidebarCollapsed && (
                   <div style={{
-                    marginLeft: '1.25rem',
-                    paddingLeft: '0.6rem',
-                    borderLeft: '2px solid #E2E8F0',
-                    marginTop: '0.25rem',
+                    marginLeft: '1.15rem',
+                    paddingLeft: '0.65rem',
+                    borderLeft: '2px solid rgba(94, 234, 212, 0.25)',
+                    marginTop: '0.28rem',
                     marginBottom: '0.35rem',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.2rem'
+                    gap: '0.18rem'
                   }}>
                     {freelancerSubMenuItems.map(sub => {
                       const SubIcon = sub.icon;
@@ -562,30 +641,30 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                         <button
                           key={sub.key}
                           onClick={() => {
-                            setActiveTab('FREELANCERS');
+                            handleTabChange('FREELANCERS');
                             setFreelancerSubTab(sub.key);
                           }}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '0.6rem',
-                            padding: '0.45rem 0.75rem',
+                            gap: '0.55rem',
+                            padding: '0.44rem 0.7rem',
                             borderRadius: '8px',
                             border: 'none',
-                            backgroundColor: isSubActive ? '#E0F2FE' : 'transparent',
-                            color: isSubActive ? '#006B70' : '#64748B',
+                            backgroundColor: isSubActive ? 'rgba(251, 191, 36, 0.16)' : 'transparent',
+                            color: isSubActive ? '#FDE047' : '#CBD5E1',
                             fontWeight: isSubActive ? '800' : '600',
-                            fontSize: '0.78rem',
+                            fontSize: '0.76rem',
                             cursor: 'pointer',
                             textAlign: 'left',
                             transition: 'all 0.12s ease',
                             width: '100%'
                           }}
                         >
-                          <SubIcon size={14} color={isSubActive ? '#006B70' : '#94A3B8'} />
+                          <SubIcon size={13} color={isSubActive ? '#FDE047' : '#5EEAD4'} />
                           <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub.label}</span>
                           {sub.badge && (
-                            <span style={{ fontSize: '0.65rem', backgroundColor: sub.badgeColor || '#006B70', color: '#FFF', padding: '0.1rem 0.35rem', borderRadius: '6px', fontWeight: '800' }}>
+                            <span style={{ fontSize: '0.63rem', backgroundColor: sub.badgeColor || '#14B8A6', color: '#FFF', padding: '0.08rem 0.36rem', borderRadius: '6px', fontWeight: '800' }}>
                               {sub.badge}
                             </span>
                           )}
@@ -598,14 +677,14 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                 {/* Sub Tabs Inside Sidebar for Staff */}
                 {isStaff && staffExpanded && !sidebarCollapsed && (
                   <div style={{
-                    marginLeft: '1.25rem',
-                    paddingLeft: '0.6rem',
-                    borderLeft: '2px solid #E2E8F0',
-                    marginTop: '0.25rem',
+                    marginLeft: '1.15rem',
+                    paddingLeft: '0.65rem',
+                    borderLeft: '2px solid rgba(94, 234, 212, 0.25)',
+                    marginTop: '0.28rem',
                     marginBottom: '0.35rem',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.2rem'
+                    gap: '0.18rem'
                   }}>
                     {staffSubMenuItems.map(sub => {
                       const SubIcon = sub.icon;
@@ -614,27 +693,27 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                         <button
                           key={sub.key}
                           onClick={() => {
-                            setActiveTab('STAFF');
+                            handleTabChange('STAFF');
                             setStaffSubTab(sub.key);
                           }}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '0.6rem',
-                            padding: '0.45rem 0.75rem',
+                            gap: '0.55rem',
+                            padding: '0.44rem 0.7rem',
                             borderRadius: '8px',
                             border: 'none',
-                            backgroundColor: isSubActive ? '#E0F2FE' : 'transparent',
-                            color: isSubActive ? '#006B70' : '#64748B',
+                            backgroundColor: isSubActive ? 'rgba(251, 191, 36, 0.16)' : 'transparent',
+                            color: isSubActive ? '#FDE047' : '#CBD5E1',
                             fontWeight: isSubActive ? '800' : '600',
-                            fontSize: '0.78rem',
+                            fontSize: '0.76rem',
                             cursor: 'pointer',
                             textAlign: 'left',
                             transition: 'all 0.12s ease',
                             width: '100%'
                           }}
                         >
-                          <SubIcon size={14} color={isSubActive ? '#006B70' : '#94A3B8'} />
+                          <SubIcon size={13} color={isSubActive ? '#FDE047' : '#5EEAD4'} />
                           <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub.label}</span>
                         </button>
                       );
@@ -645,14 +724,14 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                 {/* Sub Tabs Inside Sidebar for Partners */}
                 {isPartners && partnersExpanded && !sidebarCollapsed && (
                   <div style={{
-                    marginLeft: '1.25rem',
-                    paddingLeft: '0.6rem',
-                    borderLeft: '2px solid #E2E8F0',
-                    marginTop: '0.25rem',
+                    marginLeft: '1.15rem',
+                    paddingLeft: '0.65rem',
+                    borderLeft: '2px solid rgba(94, 234, 212, 0.25)',
+                    marginTop: '0.28rem',
                     marginBottom: '0.35rem',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.2rem'
+                    gap: '0.18rem'
                   }}>
                     {partnerSubMenuItems.map(sub => {
                       const SubIcon = sub.icon;
@@ -661,27 +740,27 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                         <button
                           key={sub.key}
                           onClick={() => {
-                            setActiveTab('PARTNERS_QUEUE');
+                            handleTabChange('PARTNERS_QUEUE');
                             setPartnerSubTab(sub.key);
                           }}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '0.6rem',
-                            padding: '0.45rem 0.75rem',
+                            gap: '0.55rem',
+                            padding: '0.44rem 0.7rem',
                             borderRadius: '8px',
                             border: 'none',
-                            backgroundColor: isSubActive ? '#E0F2FE' : 'transparent',
-                            color: isSubActive ? '#006B70' : '#64748B',
+                            backgroundColor: isSubActive ? 'rgba(251, 191, 36, 0.16)' : 'transparent',
+                            color: isSubActive ? '#FDE047' : '#CBD5E1',
                             fontWeight: isSubActive ? '800' : '600',
-                            fontSize: '0.78rem',
+                            fontSize: '0.76rem',
                             cursor: 'pointer',
                             textAlign: 'left',
                             transition: 'all 0.12s ease',
                             width: '100%'
                           }}
                         >
-                          <SubIcon size={14} color={isSubActive ? '#006B70' : '#94A3B8'} />
+                          <SubIcon size={13} color={isSubActive ? '#FDE047' : '#5EEAD4'} />
                           <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub.label}</span>
                         </button>
                       );
@@ -692,14 +771,14 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                 {/* Sub Tabs Inside Sidebar for Offers Zone */}
                 {isOffers && offersExpanded && !sidebarCollapsed && (
                   <div style={{
-                    marginLeft: '1.25rem',
-                    paddingLeft: '0.6rem',
-                    borderLeft: '2px solid #E2E8F0',
-                    marginTop: '0.25rem',
+                    marginLeft: '1.15rem',
+                    paddingLeft: '0.65rem',
+                    borderLeft: '2px solid rgba(94, 234, 212, 0.25)',
+                    marginTop: '0.28rem',
                     marginBottom: '0.35rem',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.2rem'
+                    gap: '0.18rem'
                   }}>
                     {offersSubMenuItems.map(sub => {
                       const SubIcon = sub.icon;
@@ -708,27 +787,27 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
                         <button
                           key={sub.key}
                           onClick={() => {
-                            setActiveTab('OFFERS_MGMT');
+                            handleTabChange('OFFERS_MGMT');
                             setOffersSubTab(sub.key);
                           }}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '0.6rem',
-                            padding: '0.45rem 0.75rem',
+                            gap: '0.55rem',
+                            padding: '0.44rem 0.7rem',
                             borderRadius: '8px',
                             border: 'none',
-                            backgroundColor: isSubActive ? '#E0F2FE' : 'transparent',
-                            color: isSubActive ? '#006B70' : '#64748B',
+                            backgroundColor: isSubActive ? 'rgba(251, 191, 36, 0.16)' : 'transparent',
+                            color: isSubActive ? '#FDE047' : '#CBD5E1',
                             fontWeight: isSubActive ? '800' : '600',
-                            fontSize: '0.78rem',
+                            fontSize: '0.76rem',
                             cursor: 'pointer',
                             textAlign: 'left',
                             transition: 'all 0.12s ease',
                             width: '100%'
                           }}
                         >
-                          <SubIcon size={14} color={isSubActive ? '#006B70' : '#94A3B8'} />
+                          <SubIcon size={13} color={isSubActive ? '#FDE047' : '#5EEAD4'} />
                           <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub.label}</span>
                         </button>
                       );
@@ -741,42 +820,104 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
           })}
         </nav>
 
-        {/* Footer Actions */}
-        <div style={{ padding: '1rem', borderTop: '1px solid #E2E8F0', backgroundColor: '#F8FAFC' }}>
-          {!sidebarCollapsed && (
-            <div style={{ marginBottom: '0.75rem' }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#0F172A' }}>{user?.name || 'MedMarg Super Admin'}</div>
-              <div style={{ fontSize: '0.72rem', color: '#64748B' }}>admin@medmarg.com</div>
+        {/* Bottom Elevated Super Admin Operator Card */}
+        <div style={{ padding: '0.85rem', borderTop: '1px solid rgba(255,255,255,0.1)', backgroundColor: 'rgba(0,0,0,0.22)' }}>
+          {!sidebarCollapsed ? (
+            <div style={{ backgroundColor: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px', padding: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <div style={{
+                  width: '34px', height: '34px', borderRadius: '50%',
+                  background: 'linear-gradient(135deg, #14B8A6, #FBBF24)',
+                  color: '#06292B', fontWeight: '900', fontSize: '0.88rem',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                }}>
+                  {userInitial}
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: '800', color: '#FFFFFF', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {user?.name || 'MedMarg Super Admin'}
+                  </div>
+                  <div style={{ fontSize: '0.69rem', color: '#99F6E4', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {user?.email || 'admin@medmarg.com'}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.68rem' }}>
+                <button
+                  onClick={onSwitchRole}
+                  style={{ flex: 1, padding: '0.44rem 0.5rem', backgroundColor: 'rgba(255,255,255,0.1)', color: '#E2E8F0', border: '1px solid rgba(255,255,255,0.18)', borderRadius: '8px', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer' }}
+                >
+                  Switch Portal
+                </button>
+                <button
+                  onClick={onLogout}
+                  style={{ flex: 1, padding: '0.44rem 0.5rem', backgroundColor: '#EF4444', color: '#FFFFFF', border: 'none', borderRadius: '8px', fontSize: '0.72rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}
+                >
+                  <LogOut size={12} /> Logout
+                </button>
+              </div>
             </div>
+          ) : (
+            <button onClick={onLogout} title="Logout" style={{ width: '100%', padding: '0.52rem', backgroundColor: '#EF4444', color: '#FFF', border: 'none', borderRadius: '9px', cursor: 'pointer', display: 'flex', justifyContent: 'center' }}>
+              <LogOut size={16} />
+            </button>
           )}
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button onClick={onSwitchRole} style={{ flex: 1, padding: '0.5rem', backgroundColor: '#FFFFFF', color: '#006B70', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.75rem', fontWeight: '800', cursor: 'pointer' }}>
-              {sidebarCollapsed ? '⇄' : 'Switch Portal'}
-            </button>
-            <button onClick={onLogout} style={{ padding: '0.5rem 0.75rem', backgroundColor: '#EF4444', color: '#FFF', border: 'none', borderRadius: '8px', fontSize: '0.75rem', fontWeight: '800', cursor: 'pointer' }}>
-              {sidebarCollapsed ? '✕' : 'Logout'}
-            </button>
-          </div>
         </div>
       </aside>
 
       {/* 2. MAIN WORKSPACE */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflowX: 'hidden' }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         
-        {/* Top Header Bar */}
-        <header style={{ height: '70px', backgroundColor: '#FFFFFF', borderBottom: '1px solid #E2E8F0', padding: '0 2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', boxShadow: '0 2px 10px rgba(0,0,0,0.02)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <h1 style={{ fontSize: '1.25rem', fontWeight: '900', color: '#0F172A' }}>
-              {navMenuItems.find(m => m.key === activeTab)?.label}
-            </h1>
-            <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(0,107,112,0.1)', color: '#006B70', padding: '0.2rem 0.6rem', borderRadius: '6px', fontWeight: '800', border: '1px solid rgba(0,107,112,0.2)' }}>
-              Omnipresent Master System
+        {/* Crisp Elevated Sticky Context Header Bar */}
+        <header style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 50,
+          backgroundColor: '#FFFFFF',
+          borderBottom: '1px solid #CBD5E1',
+          padding: '0.85rem 1.75rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '1rem',
+          boxShadow: '0 2px 10px rgba(15, 23, 42, 0.04)'
+        }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: '800', color: '#006B70', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                Super Admin
+              </span>
+              <span style={{ color: '#CBD5E1' }}>/</span>
+              <h1 style={{ margin: 0, fontSize: '1.08rem', fontWeight: '900', color: '#0F172A' }}>
+                {navMenuItems.find(m => m.key === activeTab)?.label || 'Command Center'}
+              </h1>
+            </div>
+            <div style={{ fontSize: '0.76rem', color: '#64748B', marginTop: '0.1rem' }}>
+              {ADMIN_TAB_SUBTITLES[activeTab] || 'Omnipresent Master System'}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexShrink: 0 }}>
+            <span style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              fontSize: '0.73rem',
+              fontWeight: '800',
+              color: '#065F46',
+              backgroundColor: '#ECFDF5',
+              border: '1px solid #A7F3D0',
+              padding: '0.35rem 0.75rem',
+              borderRadius: '999px'
+            }}>
+              <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: '#10B981' }} />
+              Master System Live
             </span>
           </div>
         </header>
 
         {/* Dynamic Modular Workspace Body */}
-        <main style={{ flex: 1, padding: '2rem', overflowY: 'auto' }}>
+        <main style={{ flex: 1, padding: '1.5rem 1.75rem', overflowY: 'auto' }}>
           
           {/* TAB 1: DIAGNOSTIC CATALOG & GOOGLE SHEETS SYNC */}
           {activeTab === 'TESTS_MGMT' && (
@@ -801,6 +942,7 @@ export default function AdminDashboard({ user, onSwitchRole, onLogout }) {
               catalog={catalog}
               API_BASE={API_BASE}
               safeFetch={safeFetch}
+              currentUserName={user?.name || 'Super Admin'}
             />
           )}
 
