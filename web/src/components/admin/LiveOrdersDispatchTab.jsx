@@ -635,17 +635,17 @@ export default function LiveOrdersDispatchTab({
       {/* Orders Table Container */}
       <div style={{ backgroundColor: '#FFFFFF', borderRadius: '20px', border: '1px solid #E2E8F0', overflow: 'hidden', boxShadow: '0 4px 20px rgba(0,0,0,0.03)' }}>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
             <thead>
-              <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#475569', fontSize: '0.76rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                <th style={{ padding: '1rem 1.25rem' }}>Order ID</th>
-                <th style={{ padding: '1rem' }}>Patient & Address</th>
-                <th style={{ padding: '1rem' }}>Tests / Package Included</th>
-                <th style={{ padding: '1rem' }}>Phlebotomist Agent</th>
-                <th style={{ padding: '1rem' }}>Assigned Lab</th>
-                <th style={{ padding: '1rem' }}>Doorstep OTP</th>
-                <th style={{ padding: '1rem' }}>Status</th>
-                <th style={{ padding: '1rem 1.25rem', textAlign: 'right' }}>Actions</th>
+              <tr style={{ backgroundColor: '#F1F5F9', borderBottom: '1px solid #CBD5E1', color: '#334155', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <th style={{ padding: '0.85rem 0.75rem' }}>Order ID</th>
+                <th style={{ padding: '0.85rem 0.65rem' }}>Patient & Address</th>
+                <th style={{ padding: '0.85rem 0.65rem' }}>Tests / Package</th>
+                <th style={{ padding: '0.85rem 0.65rem' }}>Phlebotomist</th>
+                <th style={{ padding: '0.85rem 0.65rem' }}>Assigned Lab</th>
+                <th style={{ padding: '0.85rem 0.6rem' }}>OTP</th>
+                <th style={{ padding: '0.85rem 0.65rem' }}>Status</th>
+                <th style={{ padding: '0.85rem 0.75rem', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
