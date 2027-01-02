@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { API_BASE, safeFetch, safeJson } from '../../data/apiConfig';
 
-export default function CustomersDeskTab() {
+export default function CustomersDeskTab({ hideDossier = false } = {}) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('ALL'); // 'ALL' | 'ABDM_LINKED' | 'FAMILY_LINKED' | 'HAS_ORDERS'
   const [selectedCustomer, setSelectedCustomer] = useState(null);
@@ -536,12 +536,14 @@ export default function CustomersDeskTab() {
                       >
                         <Trash2 size={14} />
                       </button>
-                      <button
-                        onClick={() => { setSelectedCustomer(cust); setDossierTab('PERSONAL'); }}
-                        style={{ padding: '0.45rem 0.85rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '8px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', boxShadow: '0 4px 12px rgba(0,107,112,0.2)' }}
-                      >
-                        View Dossier <ChevronRight size={14} />
-                      </button>
+                      {!hideDossier && (
+                        <button
+                          onClick={() => { setSelectedCustomer(cust); setDossierTab('PERSONAL'); }}
+                          style={{ padding: '0.45rem 0.85rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '8px', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', boxShadow: '0 4px 12px rgba(0,107,112,0.2)' }}
+                        >
+                          View Dossier <ChevronRight size={14} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -554,7 +556,7 @@ export default function CustomersDeskTab() {
       {/* ========================================================================= */}
       {/* MODAL 1: COMPLETE CUSTOMER DOSSIER MODAL                                 */}
       {/* ========================================================================= */}
-      {selectedCustomer && (
+      {!hideDossier && selectedCustomer && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
           <div style={{ backgroundColor: '#FFFFFF', width: '100%', maxWidth: '780px', borderRadius: '20px', border: '1px solid #E2E8F0', overflow: 'hidden', boxShadow: '0 20px 40px rgba(0,0,0,0.2)', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }}>
             

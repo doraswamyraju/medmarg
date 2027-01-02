@@ -27,7 +27,8 @@ import {
   Ban,
   ShieldCheck,
   User,
-  CreditCard
+  CreditCard,
+  Upload
 } from 'lucide-react';
 import CreateManualOrderModal from './orders/CreateManualOrderModal';
 
@@ -39,7 +40,9 @@ export default function LiveOrdersDispatchTab({
   labPartners = [],
   catalog = { tests: [], profiles: [], packages: [] },
   API_BASE = '',
-  safeFetch = fetch
+  safeFetch = fetch,
+  restrictExportEditDelete = false,
+  currentUserName = 'Admin'
 }) {
   // Filter & Search states
   const [searchQuery, setSearchQuery] = useState('');
@@ -58,6 +61,44 @@ export default function LiveOrdersDispatchTab({
   const [cancellingOrder, setCancellingOrder] = useState(null);
   const [cancelReason, setCancelReason] = useState('Customer cancelled request');
   const [deletingOrder, setDeletingOrder] = useState(null);
+  const [uploadingPdfOrder, setUploadingPdfOrder] = useState(null);
+  const [pdfFile, setPdfFile] = useState(null);
+  const [pdfLabName, setPdfLabName] = useState('MedMarg Partner Clinical Lab');
+  const [isUploadingPdf, setIsUploadingPdf] = useState(false);
+
+  const handleUploadOrderPdf = async (e) => {
+    e.preventDefault();
+    if (!uploadingPdfOrder || !pdfFile) return;
+    setIsUploadingPdf(true);
+    try {
+      const formData = new FormData();
+      formData.append('reportPdf', pdfFile);
+      formData.append('uploadedBy', currentUserName || 'Operations Desk');
+      formData.append('labName', pdfLabName.trim() || 'MedMarg Partner Clinical Lab');
+      const res = await fetch(`${API_BASE}/api/v1/reports/${encodeURIComponent(uploadingPdfOrder.id)}/upload-pdf`, {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setOrders(prev => prev.map(o => o.id === uploadingPdfOrder.id ? {
+          ...o,
+          status: 'REPORT_READY',
+          reportPdfUrl: data.pdfUrl || `/api/v1/reports/${o.id}/download`,
+          uploadedReportFileName: pdfFile.name
+        } : o));
+        setUploadingPdfOrder(null);
+        setPdfFile(null);
+        alert(`✅ PDF Test Report uploaded for Order #${uploadingPdfOrder.id}!`);
+      } else {
+        alert(`⚠️ ${data?.error || 'Could not upload PDF report.'}`);
+      }
+    } catch (err) {
+      alert('Network error while uploading PDF report.');
+    } finally {
+      setIsUploadingPdf(false);
+    }
+  };
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
   const [actionNotification, setActionNotification] = useState('');
 
@@ -432,13 +473,15 @@ export default function LiveOrdersDispatchTab({
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
-          <button
-            onClick={handleExportCSV}
-            title="Export orders as CSV"
-            style={{ padding: '0.65rem 1rem', backgroundColor: '#FFFFFF', color: '#334155', border: '1px solid #CBD5E1', borderRadius: '10px', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}
-          >
-            <Download size={15} color="#475569" /> Export CSV
-          </button>
+          {!restrictExportEditDelete && (
+            <button
+              onClick={handleExportCSV}
+              title="Export orders as CSV"
+              style={{ padding: '0.65rem 1rem', backgroundColor: '#FFFFFF', color: '#334155', border: '1px solid #CBD5E1', borderRadius: '10px', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}
+            >
+              <Download size={15} color="#475569" /> Export CSV
+            </button>
+          )}
           <button
             onClick={() => setShowCreateModal(true)}
             style={{ padding: '0.65rem 1.25rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '10px', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 4px 14px rgba(0,107,112,0.25)' }}
@@ -733,14 +776,37 @@ export default function LiveOrdersDispatchTab({
                             <UserCheck size={13} color="#FBBF24" /> Reassign
                           </button>
 
-                          {/* Edit Details */}
-                          <button 
-                            onClick={() => handleOpenEdit(ord)}
-                            title="Edit patient/test information"
-                            style={{ padding: '0.4rem 0.55rem', backgroundColor: '#F1F5F9', color: '#0284C7', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
+                          {/* Upload PDF Test Report (Enabled for BOTH Admin & Front Office Assistant) */}
+                          <button
+                            onClick={() => { setUploadingPdfOrder(ord); setPdfFile(null); }}
+                            title={ord.uploadedReportFileName ? `Replace PDF (${ord.uploadedReportFileName})` : 'Upload PDF Test Report'}
+                            style={{ padding: '0.4rem 0.6rem', backgroundColor: ord.reportPdfUrl ? '#ECFDF5' : '#EFF6FF', color: ord.reportPdfUrl ? '#047857' : '#1D4ED8', border: `1px solid ${ord.reportPdfUrl ? '#6EE7B7' : '#BFDBFE'}`, borderRadius: '8px', fontSize: '0.73rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
                           >
-                            <Edit3 size={13} />
+                            <Upload size={12} /> {ord.reportPdfUrl ? 'PDF' : 'Upload PDF'}
                           </button>
+
+                          {ord.reportPdfUrl && (
+                            <a
+                              href={`${API_BASE}/api/v1/reports/${encodeURIComponent(ord.id)}/download?admin=1`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="View Uploaded PDF Report"
+                              style={{ padding: '0.4rem 0.5rem', backgroundColor: '#059669', color: '#FFF', borderRadius: '8px', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <FileText size={13} />
+                            </a>
+                          )}
+
+                          {/* Edit Details (Hidden for Front Office Assistant) */}
+                          {!restrictExportEditDelete && (
+                            <button 
+                              onClick={() => handleOpenEdit(ord)}
+                              title="Edit patient/test information"
+                              style={{ padding: '0.4rem 0.55rem', backgroundColor: '#F1F5F9', color: '#0284C7', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.76rem', fontWeight: '800', cursor: 'pointer' }}
+                            >
+                              <Edit3 size={13} />
+                            </button>
+                          )}
 
                           {/* Quick Reschedule */}
                           <button 
@@ -754,14 +820,16 @@ export default function LiveOrdersDispatchTab({
                             <Calendar size={13} />
                           </button>
 
-                          {/* Delete Order */}
-                          <button 
-                            onClick={() => setDeletingOrder(ord)}
-                            title="Delete Order Permanently"
-                            style={{ padding: '0.4rem 0.55rem', backgroundColor: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA', borderRadius: '8px', cursor: 'pointer' }}
-                          >
-                            <Trash2 size={13} />
-                          </button>
+                          {/* Delete Order (Hidden for Front Office Assistant) */}
+                          {!restrictExportEditDelete && (
+                            <button 
+                              onClick={() => setDeletingOrder(ord)}
+                              title="Delete Order Permanently"
+                              style={{ padding: '0.4rem 0.55rem', backgroundColor: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA', borderRadius: '8px', cursor: 'pointer' }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -772,6 +840,39 @@ export default function LiveOrdersDispatchTab({
           </table>
         </div>
       </div>
+
+      {/* =========================================================================
+          MODAL: UPLOAD PDF TEST REPORT
+          ========================================================================= */}
+      {uploadingPdfOrder && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+          <div style={{ backgroundColor: '#FFFFFF', width: '100%', maxWidth: '460px', borderRadius: '18px', border: '1px solid #E2E8F0', padding: '1.5rem', boxShadow: '0 20px 45px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '900', color: '#0F172A' }}>Upload PDF Test Report</h3>
+                <div style={{ fontSize: '0.78rem', color: '#64748B' }}>{uploadingPdfOrder.id} • {uploadingPdfOrder.patientName}</div>
+              </div>
+              <button onClick={() => setUploadingPdfOrder(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}><X size={18} /></button>
+            </div>
+            <form onSubmit={handleUploadOrderPdf} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div style={{ padding: '1rem', borderRadius: '12px', border: '2px dashed #006B70', backgroundColor: '#F0FDFA', textAlign: 'center' }}>
+                <Upload size={24} color="#006B70" style={{ marginBottom: '0.35rem' }} />
+                <div style={{ fontSize: '0.82rem', fontWeight: '800', marginBottom: '0.35rem' }}>
+                  {pdfFile ? pdfFile.name : 'Select Laboratory Report PDF (.pdf)'}
+                </div>
+                <input type="file" accept="application/pdf,.pdf" required onChange={e => setPdfFile(e.target.files?.[0] || null)} style={{ fontSize: '0.78rem' }} />
+              </div>
+              <input value={pdfLabName} onChange={e => setPdfLabName(e.target.value)} placeholder="Processing Lab Name" style={{ padding: '0.6rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.84rem' }} />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                <button type="button" onClick={() => setUploadingPdfOrder(null)} style={{ padding: '0.58rem 1rem', borderRadius: '9px', border: '1px solid #CBD5E1', backgroundColor: '#FFF', fontWeight: '700', cursor: 'pointer' }}>Cancel</button>
+                <button type="submit" disabled={isUploadingPdf || !pdfFile} style={{ padding: '0.58rem 1.15rem', borderRadius: '9px', border: 'none', backgroundColor: '#006B70', color: '#FFF', fontWeight: '800', cursor: 'pointer' }}>
+                  {isUploadingPdf ? 'Uploading...' : 'Upload PDF Report'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* =========================================================================
           MODAL 1: ORDER DOSSIER & DETAIL DRAWER

@@ -34,7 +34,7 @@ const GRADIENT_PRESETS = [
   { label: 'Midnight Obsidian Gold', value: 'linear-gradient(135deg, #0F172A 0%, #334155 100%)', tagBg: '#FEF08A', tagText: '#854D0E' }
 ];
 
-export default function AdminOffersManagerTab({ catalog = {}, initialSubTab = 'CAROUSEL_BANNERS' }) {
+export default function AdminOffersManagerTab({ catalog = {}, initialSubTab = 'CAROUSEL_BANNERS', readOnly = false }) {
   const [activeSubTab, setActiveSubTab] = useState(initialSubTab);
 
   useEffect(() => {
@@ -285,7 +285,12 @@ export default function AdminOffersManagerTab({ catalog = {}, initialSubTab = 'C
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-          {offers.length === 0 && (
+          {readOnly && (
+            <span style={{ fontSize: '0.76rem', fontWeight: '800', backgroundColor: '#FEF3C7', color: '#B45309', padding: '0.4rem 0.75rem', borderRadius: '10px', border: '1px solid #FDE68A' }}>
+              👁️ View Only Access
+            </span>
+          )}
+          {!readOnly && offers.length === 0 && (
             <button
               onClick={handleSeedDefaultOffers}
               style={{ padding: '0.65rem 1.1rem', borderRadius: '12px', border: '1px solid #006B70', backgroundColor: '#E0F2F1', color: '#006B70', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
@@ -299,12 +304,14 @@ export default function AdminOffersManagerTab({ catalog = {}, initialSubTab = 'C
           >
             <RefreshCw size={15} /> Refresh
           </button>
-          <button
-            onClick={handleOpenAdd}
-            style={{ padding: '0.65rem 1.25rem', borderRadius: '12px', border: 'none', backgroundColor: '#006B70', color: '#FFFFFF', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', boxShadow: '0 4px 12px rgba(0,107,112,0.25)' }}
-          >
-            <Plus size={16} /> Create New Offer
-          </button>
+          {!readOnly && (
+            <button
+              onClick={handleOpenAdd}
+              style={{ padding: '0.65rem 1.25rem', borderRadius: '12px', border: 'none', backgroundColor: '#006B70', color: '#FFFFFF', fontWeight: '900', fontSize: '0.86rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', boxShadow: '0 4px 12px rgba(0,107,112,0.25)' }}
+            >
+              <Plus size={16} /> Create New Offer
+            </button>
+          )}
         </div>
       </div>
 
@@ -467,45 +474,47 @@ export default function AdminOffersManagerTab({ catalog = {}, initialSubTab = 'C
                     </div>
                   </div>
 
-                  {/* Actions & Controls */}
-                  <div style={{ padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F8FAFC', borderTop: '1px solid #E2E8F0' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <button
-                        onClick={() => handleToggleActive(offer.id)}
-                        style={{
-                          padding: '0.4rem 0.75rem',
-                          borderRadius: '8px',
-                          border: '1px solid #CBD5E1',
-                          backgroundColor: isActive ? '#ECFDF5' : '#FEF2F2',
-                          color: isActive ? '#059669' : '#DC2626',
-                          fontWeight: '800',
-                          fontSize: '0.76rem',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.35rem'
-                        }}
-                      >
-                        {isActive ? <Eye size={13} /> : <EyeOff size={13} />}
-                        {isActive ? 'Active' : 'Hidden'}
-                      </button>
-                    </div>
+                  {/* Actions & Controls (Hidden in View-Only mode) */}
+                  {!readOnly && (
+                    <div style={{ padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F8FAFC', borderTop: '1px solid #E2E8F0' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <button
+                          onClick={() => handleToggleActive(offer.id)}
+                          style={{
+                            padding: '0.4rem 0.75rem',
+                            borderRadius: '8px',
+                            border: '1px solid #CBD5E1',
+                            backgroundColor: isActive ? '#ECFDF5' : '#FEF2F2',
+                            color: isActive ? '#059669' : '#DC2626',
+                            fontWeight: '800',
+                            fontSize: '0.76rem',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.35rem'
+                          }}
+                        >
+                          {isActive ? <Eye size={13} /> : <EyeOff size={13} />}
+                          {isActive ? 'Active' : 'Hidden'}
+                        </button>
+                      </div>
 
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                      <button
-                        onClick={() => handleOpenEdit(offer)}
-                        style={{ padding: '0.4rem 0.75rem', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#006B70', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-                      >
-                        <Edit3 size={13} /> Edit
-                      </button>
-                      <button
-                        onClick={() => handleDeleteOffer(offer.id)}
-                        style={{ padding: '0.4rem 0.6rem', borderRadius: '8px', border: '1px solid #FCA5A5', backgroundColor: '#FEF2F2', color: '#DC2626', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer' }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <button
+                          onClick={() => handleOpenEdit(offer)}
+                          style={{ padding: '0.4rem 0.75rem', borderRadius: '8px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#006B70', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                        >
+                          <Edit3 size={13} /> Edit
+                        </button>
+                        <button
+                          onClick={() => handleDeleteOffer(offer.id)}
+                          style={{ padding: '0.4rem 0.6rem', borderRadius: '8px', border: '1px solid #FCA5A5', backgroundColor: '#FEF2F2', color: '#DC2626', fontWeight: '800', fontSize: '0.76rem', cursor: 'pointer' }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               );
             })}
@@ -529,29 +538,31 @@ export default function AdminOffersManagerTab({ catalog = {}, initialSubTab = 'C
                 </p>
               </div>
 
-              <button
-                onClick={() => {
-                  const newCode = prompt('Enter New Coupon Code (e.g. SPECIAL30):');
-                  if (newCode) {
-                    setCoupons(prev => [
-                      {
-                        code: newCode.toUpperCase(),
-                        discount: 'Flat ₹100 OFF',
-                        minOrder: 499,
-                        expiry: '31 Dec 2026',
-                        usageCount: 0,
-                        active: true,
-                        desc: 'Special promotional discount voucher'
-                      },
-                      ...prev
-                    ]);
-                    showToast(`Coupon ${newCode.toUpperCase()} created successfully!`);
-                  }
-                }}
-                style={{ padding: '0.55rem 1.1rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '10px', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-              >
-                <Plus size={15} /> Add Promo Code
-              </button>
+              {!readOnly && (
+                <button
+                  onClick={() => {
+                    const newCode = prompt('Enter New Coupon Code (e.g. SPECIAL30):');
+                    if (newCode) {
+                      setCoupons(prev => [
+                        {
+                          code: newCode.toUpperCase(),
+                          discount: 'Flat ₹100 OFF',
+                          minOrder: 499,
+                          expiry: '31 Dec 2026',
+                          usageCount: 0,
+                          active: true,
+                          desc: 'Special promotional discount voucher'
+                        },
+                        ...prev
+                      ]);
+                      showToast(`Coupon ${newCode.toUpperCase()} created successfully!`);
+                    }
+                  }}
+                  style={{ padding: '0.55rem 1.1rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '10px', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  <Plus size={15} /> Add Promo Code
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
@@ -602,12 +613,14 @@ export default function AdminOffersManagerTab({ catalog = {}, initialSubTab = 'C
                 </p>
               </div>
 
-              <button
-                onClick={() => alert('Camp Creation Wizard: Allows bulk slot allocation and phlebotomist fleet assignment.')}
-                style={{ padding: '0.55rem 1.1rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '10px', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-              >
-                <Plus size={15} /> Schedule Health Camp
-              </button>
+              {!readOnly && (
+                <button
+                  onClick={() => alert('Camp Creation Wizard: Allows bulk slot allocation and phlebotomist fleet assignment.')}
+                  style={{ padding: '0.55rem 1.1rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '10px', fontWeight: '800', fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  <Plus size={15} /> Schedule Health Camp
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>

@@ -1,7 +1,37 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const multer = require('multer');
 const router = express.Router();
 const { dbStore, saveDbStore } = require('../models/dataStore');
+const auditStore = require('../models/auditStore');
 const { syncPartnerCommissionForOrder } = require('./referralPartnerRoutes');
+
+// Ensure permanent PDF reports upload directory exists
+const REPORTS_UPLOAD_DIR = path.join(__dirname, '../uploads/reports');
+if (!fs.existsSync(REPORTS_UPLOAD_DIR)) {
+    fs.mkdirSync(REPORTS_UPLOAD_DIR, { recursive: true });
+}
+
+const pdfStorage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, REPORTS_UPLOAD_DIR),
+    filename: (req, file, cb) => {
+        const safeOrderId = String(req.params.orderId || 'ORDER').replace(/[^A-Za-z0-9_-]/g, '');
+        const ext = path.extname(file.originalname || '.pdf').toLowerCase() === '.pdf' ? '.pdf' : '.pdf';
+        cb(null, `report_${safeOrderId}_${Date.now()}${ext}`);
+    }
+});
+
+const uploadPdfReport = multer({
+    storage: pdfStorage,
+    limits: { fileSize: 25 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        const isPdf = (file.mimetype && file.mimetype.toLowerCase().includes('pdf')) ||
+            (file.originalname && file.originalname.toLowerCase().endsWith('.pdf'));
+        if (!isPdf) return cb(new Error('Only PDF files (.pdf) are allowed for diagnostic test reports.'));
+        cb(null, true);
+    }
+});
 
 // GET all processing samples queued for NABL labs
 router.get('/lab/queue', (req, res) => {
@@ -21,10 +51,136 @@ router.get('/lab/queue', (req, res) => {
         receivedAt: ord.receivedAt || new Date().toISOString(),
         driveReport: ord.driveReport || '',
         reportPdfUrl: ord.reportPdfUrl || '',
+        uploadedReportFileName: ord.uploadedReportFileName || '',
+        reportUploadedBy: ord.reportUploadedBy || '',
+        reportUploadedAt: ord.reportUploadedAt || '',
+        patientAccessMode: ord.patientAccessMode || 'FULL_PORTAL_ACCESS',
         biomarkers: ord.biomarkers || []
     }));
 
     res.json({ success: true, samples: labSamples });
+});
+
+// UPLOAD PDF TEST REPORT DIRECTLY FOR AN ORDER (Admin & Front Office Assistant)
+router.post('/reports/:orderId/upload-pdf', (req, res) => {
+    uploadPdfReport.single('reportPdf')(req, res, (uploadErr) => {
+        if (uploadErr) {
+            return res.status(400).json({ success: false, error: uploadErr.message || 'Invalid PDF upload.' });
+        }
+        if (!req.file) {
+            return res.status(400).json({ success: false, error: 'Please select a PDF report file to upload.' });
+        }
+
+        const { orderId } = req.params;
+        const uploadedBy = (req.body && req.body.uploadedBy) ? String(req.body.uploadedBy).trim() : 'Operations Desk';
+        const labName = (req.body && req.body.labName) ? String(req.body.labName).trim() : 'MedMarg Partner Clinical Lab';
+        const notes = (req.body && req.body.notes) ? String(req.body.notes).trim() : '';
+
+        const order = (dbStore.orders || []).find(o => o.id === orderId);
+        if (!order) {
+            return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
+        }
+
+        const reportId = order.reportId || `REP-${Date.now().toString().slice(-6)}`;
+        const verifiedDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        const publicFileUrl = `/uploads/reports/${req.file.filename}`;
+        const downloadUrl = `/api/v1/reports/${order.id}/download`;
+
+        order.status = 'REPORT_READY';
+        order.reportId = reportId;
+        order.reportDate = verifiedDate;
+        order.processingLab = labName;
+        order.reportPdfUrl = downloadUrl;
+        order.uploadedReportUrl = publicFileUrl;
+        order.uploadedReportFilePath = req.file.filename;
+        order.uploadedReportFileName = req.file.originalname || req.file.filename;
+        order.reportUploadedBy = uploadedBy;
+        order.reportUploadedAt = new Date().toISOString();
+        if (notes) order.clinicalSummary = notes;
+        order.updatedAt = new Date().toISOString();
+
+        if (!dbStore.reports) dbStore.reports = [];
+        const existingRepIdx = dbStore.reports.findIndex(r => r.orderId === order.id);
+        const reportData = {
+            id: reportId,
+            orderId: order.id,
+            patientName: order.patientName || order.careSeekerName,
+            patientPhone: order.phone || order.patientPhone,
+            referredByPartnerId: order.referredByPartnerId || null,
+            referredByPartnerName: order.referredByPartnerName || null,
+            patientAccessMode: order.patientAccessMode || 'FULL_PORTAL_ACCESS',
+            title: order.items || 'MedMarg Diagnostic Report',
+            date: verifiedDate,
+            lab: labName,
+            uploadedBy,
+            fileName: order.uploadedReportFileName,
+            status: 'REPORT_UPLOADED',
+            summary: notes || 'Certified partner laboratory PDF report uploaded.',
+            pdfUrl: downloadUrl,
+            directFileUrl: publicFileUrl,
+            generatedAt: new Date().toISOString()
+        };
+
+        if (existingRepIdx >= 0) dbStore.reports[existingRepIdx] = reportData;
+        else dbStore.reports.unshift(reportData);
+
+        // Unlock referral partner pending commission automatically when PDF report is uploaded
+        syncPartnerCommissionForOrder(order, uploadedBy);
+
+        auditStore.logAuditAction({
+            user: uploadedBy,
+            role: 'STAFF_OR_ADMIN',
+            module: 'REPORTS',
+            action: 'UPLOAD_PDF_REPORT',
+            entityCode: order.id,
+            details: `Uploaded PDF test report (${order.uploadedReportFileName}) for order ${order.id} (${order.patientName})`
+        });
+
+        saveDbStore();
+
+        // Dispatch notifications respecting Referral Partner & Patient Access Mode
+        try {
+            const { notificationService } = require('../services/notificationService');
+            const accessMode = String(order.patientAccessMode || 'FULL_PORTAL_ACCESS').toUpperCase();
+
+            if (order.referredByPartnerId) {
+                const partnerRec = (dbStore.referralPartners || []).find(p => p.id === order.referredByPartnerId);
+                const partnerEmail = order.referredByPartnerEmail || partnerRec?.email || '';
+                const partnerReportUrl = `https://medmarg.com/api/v1/reports/${order.id}/download?partnerId=${encodeURIComponent(order.referredByPartnerId)}`;
+
+                notificationService.persistNotification({
+                    userId: order.referredByPartnerId,
+                    email: partnerEmail,
+                    category: 'REPORT_READY',
+                    title: `PDF Report Ready: ${order.patientName}`,
+                    message: `PDF test report for referred order ${order.id} (${order.items}) has been uploaded.`
+                });
+
+                if (partnerEmail) {
+                    notificationService.sendEmail({
+                        to: partnerEmail,
+                        subject: `MedMarg PDF Test Report Ready — ${order.patientName} (${order.id})`,
+                        textContent: `Hello ${order.referredByPartnerName || 'Partner'}, the PDF report for ${order.patientName} (${order.id}) is ready: ${partnerReportUrl}`,
+                        htmlContent: `<p>Hello <strong>${order.referredByPartnerName || 'Referral Partner'}</strong>,</p><p>The PDF lab report for <strong>${order.patientName}</strong> (Order <strong>${order.id}</strong>) has been uploaded.</p><p><a href="${partnerReportUrl}">Download PDF Report</a></p>`
+                    }).catch(() => {});
+                }
+            }
+
+            if (accessMode !== 'PARTNER_ONLY') {
+                notificationService.notifyReportReady(order, reportData);
+            }
+        } catch (notifErr) {
+            console.warn('[PDF Upload] Notification dispatch warning:', notifErr.message);
+        }
+
+        return res.status(201).json({
+            success: true,
+            message: `PDF report uploaded for Order #${order.id}!`,
+            order,
+            report: reportData,
+            pdfUrl: downloadUrl
+        });
+    });
 });
 
 // SUBMIT BIOMARKER VALUES & GENERATE OFFICIAL REPORT
@@ -149,6 +305,16 @@ router.get('/reports/:orderId/download', (req, res) => {
             return res.status(403).send('This diagnostic report is managed exclusively by your referring healthcare provider. Please contact them to receive your report.');
         }
     }
+    // If an actual PDF report file was uploaded for this order, stream it directly!
+    if (order && order.uploadedReportFilePath) {
+        const diskFile = path.join(REPORTS_UPLOAD_DIR, path.basename(order.uploadedReportFilePath));
+        if (fs.existsSync(diskFile)) {
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `inline; filename="${(order.uploadedReportFileName || `MedMarg_${order.id}.pdf`).replace(/"/g, '')}"`);
+            return res.sendFile(diskFile);
+        }
+    }
+
     const report = (dbStore.reports || []).find(r => r.orderId === orderId) || (order ? {
         id: order.reportId || `REP-${order.id}`,
         patientName: order.patientName || 'Rahul Sharma',

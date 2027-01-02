@@ -29,11 +29,8 @@ const ROLE_OPTIONS = [
 ];
 
 const STAFF_SUB_ROLES = [
-  { value: 'HOME_COLLECTION_INCHARGE', label: 'Home Collection In-Charge' },
-  { value: 'RECEPTIONIST', label: 'Front Desk Receptionist' },
-  { value: 'LAB_ASSISTANT', label: 'Lab Assistant / Patho-Tech' },
-  { value: 'STORE_INVENTORY_MANAGER', label: 'Store & Inventory Manager' },
-  { value: 'BILLING_ACCOUNTS', label: 'Billing & Accounts' }
+  { value: 'FRONT_OFFICE_ASSISTANT', label: 'Front Office Assistant' },
+  { value: 'SALARIED_PHLEBOTOMIST', label: 'Salaried Phlebotomist' }
 ];
 
 const PROVIDER_BADGES = {
@@ -71,7 +68,7 @@ export default function AllUsersDirectoryTab({ API_BASE, safeFetch, currentUser 
   // Role Change Modal
   const [roleModalUser, setRoleModalUser] = useState(null);
   const [selectedNewRole, setSelectedNewRole] = useState('PATIENT');
-  const [selectedStaffSubRole, setSelectedStaffSubRole] = useState('HOME_COLLECTION_INCHARGE');
+  const [selectedStaffSubRole, setSelectedStaffSubRole] = useState('FRONT_OFFICE_ASSISTANT');
   const [organizationInput, setOrganizationInput] = useState('');
   const [savingRole, setSavingRole] = useState(false);
 
@@ -115,7 +112,8 @@ export default function AllUsersDirectoryTab({ API_BASE, safeFetch, currentUser 
   const openRoleModal = (u) => {
     setRoleModalUser(u);
     setSelectedNewRole(u.role || 'PATIENT');
-    setSelectedStaffSubRole(u.staffSubRole || 'HOME_COLLECTION_INCHARGE');
+    const validSub = STAFF_SUB_ROLES.some(s => s.value === u.staffSubRole) ? u.staffSubRole : 'FRONT_OFFICE_ASSISTANT';
+    setSelectedStaffSubRole(validSub);
     setOrganizationInput(u.organization || '');
   };
 

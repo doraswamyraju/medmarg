@@ -24,7 +24,8 @@ export default function RealTimeFleetGpsTab({
   salariedAgents = [],
   setActiveTab = () => {},
   API_BASE,
-  safeFetch
+  safeFetch,
+  hideTerritories = false
 }) {
   const [fleetFilter, setFleetFilter] = useState('ALL');
   const [selectedAgent, setSelectedAgent] = useState(null);
@@ -116,12 +117,14 @@ export default function RealTimeFleetGpsTab({
             <RefreshCw size={15} className={isRefreshingGps ? 'animate-spin' : ''} color="#006B70" /> Refresh Radar
           </button>
 
-          <button
-            onClick={() => setActiveTab('TERRITORY_MGMT')}
-            style={{ padding: '0.65rem 1.2rem', backgroundColor: '#FFFFFF', color: '#006B70', border: '1.5px solid #006B70', borderRadius: '10px', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.45rem' }}
-          >
-            <Compass size={16} color="#006B70" /> Manage Territory Zones
-          </button>
+          {!hideTerritories && (
+            <button
+              onClick={() => setActiveTab('TERRITORY_MGMT')}
+              style={{ padding: '0.65rem 1.2rem', backgroundColor: '#FFFFFF', color: '#006B70', border: '1.5px solid #006B70', borderRadius: '10px', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.45rem' }}
+            >
+              <Compass size={16} color="#006B70" /> Manage Territory Zones
+            </button>
+          )}
 
           <button
             onClick={async () => {

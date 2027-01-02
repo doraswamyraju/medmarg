@@ -48,8 +48,8 @@ function normalizePhoneDigits(phone) {
 function normalizeRole(role) {
     const r = String(role || 'PATIENT').trim().toUpperCase();
     if (r === 'SUPER_ADMIN') return 'ADMIN';
-    if (r === 'MEDMARG_STAFF' || r === 'RECEPTIONIST' || r === 'HOME_COLLECTION_INCHARGE') return 'STAFF';
-    if (r === 'COLLECTION_AGENT' || r === 'AGENT') return 'SALARIED_AGENT';
+    if (r === 'MEDMARG_STAFF' || r === 'RECEPTIONIST' || r === 'HOME_COLLECTION_INCHARGE' || r === 'FRONT_OFFICE_ASSISTANT') return 'STAFF';
+    if (r === 'COLLECTION_AGENT' || r === 'AGENT' || r === 'SALARIED_PHLEBOTOMIST') return 'SALARIED_AGENT';
     if (r === 'FREELANCE_AGENT' || r === 'FREELANCE' || r === 'FREELANCER' || r === 'GIG_AGENT') return 'FREELANCER_AGENT';
     if (r === 'LAB') return 'DIAGNOSTIC_LAB';
     if (r === 'RADIOLOGY' || r === 'SCANS') return 'SCAN_CENTER';
@@ -564,7 +564,11 @@ function assignUserRole({
     actor = 'Super Admin'
 }) {
     ensureCollections();
-    const normalizedRole = normalizeRole(newRole);
+    // If Admin picked MedMarg Staff -> Salaried Phlebotomist, route them cleanly to SALARIED_AGENT fleet console
+    let normalizedRole = normalizeRole(newRole);
+    if (normalizedRole === 'STAFF' && String(staffSubRole || '').toUpperCase() === 'SALARIED_PHLEBOTOMIST') {
+        normalizedRole = 'SALARIED_AGENT';
+    }
     const resolved = resolveUnifiedUser({ id: targetId, email, phone });
 
     if (!resolved) {
@@ -588,8 +592,10 @@ function assignUserRole({
         googleId: resolved.googleId,
         appleUserId: resolved.appleUserId,
         status: resolved.status === 'SUSPENDED' ? 'SUSPENDED' : 'Active',
-        staffSubRole: normalizedRole === 'STAFF' ? (staffSubRole || resolved.staffSubRole || 'HOME_COLLECTION_INCHARGE') : null,
-        permissions: Array.isArray(permissions) ? permissions : (normalizedRole === 'STAFF' ? (resolved.permissions.length ? resolved.permissions : ['VIEW_LAB_QUEUE', 'ASSIGN_AGENTS']) : [])
+        staffSubRole: normalizedRole === 'STAFF'
+            ? (staffSubRole || 'FRONT_OFFICE_ASSISTANT')
+            : (normalizedRole === 'SALARIED_AGENT' ? 'SALARIED_PHLEBOTOMIST' : null),
+        permissions: Array.isArray(permissions) ? permissions : (normalizedRole === 'STAFF' ? (resolved.permissions.length ? resolved.permissions : ['MANAGE_ORDERS', 'MANAGE_INVENTORY']) : [])
     });
 
     // Also update any other duplicate user rows sharing this email/phone so no stale role remains
@@ -608,8 +614,8 @@ function assignUserRole({
     if (normalizedRole === 'STAFF') {
         const existingStaff = dbStore.staff.find(s => matchesIdentifier(s, emailLower, phone10, unified.id.toLowerCase()));
         if (existingStaff) {
-            existingStaff.role = staffTitle || existingStaff.role || 'Operations Staff';
-            existingStaff.roleCategory = staffSubRole || existingStaff.roleCategory || 'HOME_COLLECTION_INCHARGE';
+            existingStaff.role = staffTitle || existingStaff.role || 'Front Office Assistant';
+            existingStaff.roleCategory = staffSubRole || 'FRONT_OFFICE_ASSISTANT';
             existingStaff.branch = effectiveOrg;
             existingStaff.status = 'ON_DUTY';
             if (Array.isArray(permissions) && permissions.length) existingStaff.permissions = permissions;
@@ -618,9 +624,9 @@ function assignUserRole({
             dbStore.staff.unshift({
                 id: unified.id,
                 name: unified.name,
-                role: staffTitle || (staffSubRole === 'RECEPTIONIST' ? 'Front Desk Receptionist' : 'Home Collection In-Charge'),
-                roleCategory: staffSubRole || 'HOME_COLLECTION_INCHARGE',
-                department: 'Central Operations & Diagnostics',
+                role: staffTitle || 'Front Office Assistant',
+                roleCategory: staffSubRole || 'FRONT_OFFICE_ASSISTANT',
+                department: 'Front Office & Operations Desk',
                 phone: unified.phone || '',
                 email: unified.email || '',
                 password: unified.password || '',

@@ -29,56 +29,40 @@ import {
 const INITIAL_STAFF_MEMBERS = [
   {
     id: 'STF-101',
-    name: 'M. Venkat Raman',
-    role: 'Home Collection In-Charge',
-    roleCategory: 'HOME_COLLECTION_INCHARGE',
-    department: 'Home Collection & Fleet Logistics',
-    phone: '+91 98492 88771',
-    email: 'venkat.collection@medmarg.com',
+    name: 'Front Office Assistant',
+    role: 'Front Office Assistant',
+    roleCategory: 'FRONT_OFFICE_ASSISTANT',
+    department: 'Front Office & Operations Desk',
+    phone: '+91 98765 44112',
+    email: 'staff@medmarg.com',
     branch: 'Tirupati Central Hub',
     shift: 'General Shift (08:00 AM - 05:00 PM)',
     status: 'ON_DUTY',
-    tasksCompletedToday: 28,
+    tasksCompletedToday: 0,
     accuracyScore: '100%',
-    tatAvg: '12 mins',
-    permissions: ['MANAGE_ORDERS', 'MANAGE_INVENTORY', 'PAYMENT_RECON', 'AGENT_ASSIGN_TRACK', 'APPROVE_INDENTS', 'DISPATCH_FLEET_KITS']
-  },
-  {
-    id: 'STF-102',
-    name: 'P. Bhavani',
-    role: 'Front Desk Receptionist',
-    roleCategory: 'RECEPTIONIST',
-    department: 'Care Seeker Desk & Tests Catalog',
-    phone: '+91 98765 44112',
-    email: 'bhavani.reception@medmarg.com',
-    branch: 'Tirupati Central Reception Desk',
-    shift: 'General Shift (08:00 AM - 04:00 PM)',
-    status: 'ON_DUTY',
-    tasksCompletedToday: 42,
-    accuracyScore: '99.2%',
-    tatAvg: '4 mins',
-    permissions: ['MANAGE_CATALOG', 'MANAGE_OFFERS', 'BOOK_ORDERS', 'CUSTOMER_QUERIES', 'LABS_REPORTS', 'AGENT_HANDOVERS']
+    tatAvg: 'N/A',
+    permissions: ['MANAGE_ORDERS', 'MANAGE_INVENTORY', 'UPLOAD_PDF_REPORTS']
   }
 ];
 
 const ROLE_CATEGORIES = [
   {
-    id: 'HOME_COLLECTION_INCHARGE',
-    name: 'Home Collection In-Charge',
-    icon: '🛵',
-    desc: 'Orders management, inventory & kits management, payment reconciliation, and phlebotomist agent assignment & tracking.',
-    memberCount: 2,
+    id: 'FRONT_OFFICE_ASSISTANT',
+    name: 'Front Office Assistant',
+    icon: '🎧',
+    desc: 'Orders (no export/edit/delete), PDF report uploads, Live GPS tracking (no territory zones), Customers (no dossier), Register Freelancers, Full Inventory, Limited-time Tests & Labs, View-only Offers.',
+    memberCount: 1,
     color: '#006B70',
-    defaultPermissions: ['MANAGE_ORDERS', 'MANAGE_INVENTORY', 'PAYMENT_RECON', 'AGENT_ASSIGN_TRACK', 'APPROVE_INDENTS', 'DISPATCH_FLEET_KITS']
+    defaultPermissions: ['MANAGE_ORDERS', 'MANAGE_INVENTORY', 'UPLOAD_PDF_REPORTS', 'REGISTER_FREELANCER', 'VIEW_OFFERS']
   },
   {
-    id: 'RECEPTIONIST',
-    name: 'Receptionist',
-    icon: '🎧',
-    desc: 'Tests/profiles/packages catalog, offers zone promo management, care seeker booking, customer query desk, lab management & report handovers.',
-    memberCount: 2,
+    id: 'SALARIED_PHLEBOTOMIST',
+    name: 'Salaried Phlebotomist',
+    icon: '🛵',
+    desc: 'In-house doorstep sample collection fleet, cold-chain tracking, OTP verification, and sample handover to partner labs.',
+    memberCount: 1,
     color: '#0284C7',
-    defaultPermissions: ['MANAGE_CATALOG', 'MANAGE_OFFERS', 'BOOK_ORDERS', 'CUSTOMER_QUERIES', 'LABS_REPORTS', 'AGENT_HANDOVERS']
+    defaultPermissions: ['FIELD_COLLECTION', 'OTP_VERIFICATION']
   }
 ];
 
@@ -110,7 +94,16 @@ export default function StaffManagementTab({
   const [selectedStaffProfile, setSelectedStaffProfile] = useState(null);
   const [editingStaff, setEditingStaff] = useState(null);
 
-  // Live Sync with Backend Staff API
+  // Front Office Limited-Time Access Controls (Tests & Labs)
+  const [frontOfficeAccess, setFrontOfficeAccess] = useState({
+    allowFrontOfficeTests: true,
+    testsExpiresAt: '',
+    allowFrontOfficeLabs: true,
+    labsExpiresAt: ''
+  });
+  const [savingAccess, setSavingAccess] = useState(false);
+
+  // Live Sync with Backend Staff API & Front Office Temporary Access Settings
   useEffect(() => {
     if (API_BASE && safeFetch) {
       safeFetch(`${API_BASE}/api/v1/admin/staff`)
@@ -121,23 +114,60 @@ export default function StaffManagementTab({
           }
         })
         .catch(() => {});
+
+      safeFetch(`${API_BASE}/api/v1/admin/settings/staff-access`)
+        .then(res => res.json())
+        .then(data => {
+          if (data && data.success && data.access) {
+            setFrontOfficeAccess({
+              allowFrontOfficeTests: Boolean(data.access.allowFrontOfficeTests),
+              testsExpiresAt: data.access.testsExpiresAt || '',
+              allowFrontOfficeLabs: Boolean(data.access.allowFrontOfficeLabs),
+              labsExpiresAt: data.access.labsExpiresAt || ''
+            });
+          }
+        })
+        .catch(() => {});
     }
   }, [API_BASE, safeFetch]);
+
+  const handleSaveFrontOfficeAccess = async () => {
+    if (!API_BASE) return;
+    setSavingAccess(true);
+    try {
+      const fetcher = safeFetch || fetch;
+      const res = await fetcher(`${API_BASE}/api/v1/admin/settings/staff-access`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(frontOfficeAccess)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        alert('✅ Front Office Assistant limited-time access controls saved!');
+      } else {
+        alert(data?.error || 'Failed to save access controls.');
+      }
+    } catch (e) {
+      alert('Network error while saving access controls.');
+    } finally {
+      setSavingAccess(false);
+    }
+  };
 
   // New Staff Form State
   const [newStaffForm, setNewStaffForm] = useState({
     id: `STF-${Math.floor(106 + Math.random() * 90)}`,
     name: '',
-    role: 'Senior Lab Assistant & Patho-Tech',
-    roleCategory: 'HOME_COLLECTION_INCHARGE',
-    department: 'Central Pathology & Biochemistry Hub',
+    role: 'Front Office Assistant',
+    roleCategory: 'FRONT_OFFICE_ASSISTANT',
+    department: 'Front Office & Operations Desk',
     phone: '',
     email: '',
     password: 'medmarg@staff123',
-    branch: 'MedMarg Central Processing Lab (Tirupati)',
+    branch: 'MedMarg Central Hub (Tirupati)',
     shift: 'General Shift (09:00 AM - 05:00 PM)',
     status: 'ON_DUTY',
-    permissions: ['VIEW_LAB_QUEUE', 'PROCESS_SAMPLES']
+    permissions: ['MANAGE_ORDERS', 'MANAGE_INVENTORY', 'UPLOAD_PDF_REPORTS']
   });
 
   // Filtered staff
@@ -188,16 +218,16 @@ export default function StaffManagementTab({
     setNewStaffForm({
       id: `STF-${Math.floor(106 + Math.random() * 90)}`,
       name: '',
-      role: 'Senior Lab Assistant & Patho-Tech',
-      roleCategory: 'HOME_COLLECTION_INCHARGE',
-      department: 'Central Pathology & Biochemistry Hub',
+      role: 'Front Office Assistant',
+      roleCategory: 'FRONT_OFFICE_ASSISTANT',
+      department: 'Front Office & Operations Desk',
       phone: '',
       email: '',
       password: 'medmarg@staff123',
-      branch: 'MedMarg Central Processing Lab (Tirupati)',
+      branch: 'MedMarg Central Hub (Tirupati)',
       shift: 'General Shift (09:00 AM - 05:00 PM)',
       status: 'ON_DUTY',
-      permissions: ['VIEW_LAB_QUEUE', 'PROCESS_SAMPLES']
+      permissions: ['MANAGE_ORDERS', 'MANAGE_INVENTORY', 'UPLOAD_PDF_REPORTS']
     });
   };
 
@@ -262,22 +292,62 @@ export default function StaffManagementTab({
             </span>
           </div>
           <p style={{ color: '#64748B', fontSize: '0.85rem' }}>
-            Manage Lab Assistants, Store In-Charges, Receptionists, and Pathologists: Role Categories, Granular Control Permissions, and Individual Performance KPIs.
+            Manage Front Office Assistants and Salaried Phlebotomists: role assignments, temporary module access, and shift schedules.
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
           <button
-            onClick={() => setShowAddRoleModal(true)}
-            style={{ padding: '0.65rem 1.1rem', backgroundColor: '#FFFFFF', color: '#006B70', border: '1.5px solid #006B70', borderRadius: '10px', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-          >
-            <Key size={15} /> Add Custom Role Category
-          </button>
-          <button
             onClick={() => setShowAddStaffModal(true)}
             style={{ padding: '0.65rem 1.25rem', backgroundColor: '#006B70', color: '#FFF', border: 'none', borderRadius: '10px', fontWeight: '900', fontSize: '0.84rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.45rem', boxShadow: '0 4px 14px rgba(0,107,112,0.2)' }}
           >
             <PlusCircle size={16} color="#FBBF24" /> Onboard Staff Member
+          </button>
+        </div>
+      </div>
+
+      {/* Front Office Assistant Limited-Time Access Controls (Tests & Labs) */}
+      <div style={{
+        backgroundColor: '#FFFFFF',
+        border: '1px solid #CBD5E1',
+        borderRadius: '14px',
+        padding: '1rem 1.25rem',
+        marginBottom: '1.25rem',
+        display: 'flex',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: '1rem'
+      }}>
+        <div>
+          <div style={{ fontSize: '0.84rem', fontWeight: '900', color: '#0F172A' }}>
+            ⏱️ Front Office Assistant — Limited-Time Module Access (Tests & Labs)
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.15rem' }}>
+            Turn off Tests or Labs access for Front Office Assistants anytime, or set an automatic expiry date.
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.45rem 0.7rem', borderRadius: '10px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer' }}>
+              <input type="checkbox" checked={frontOfficeAccess.allowFrontOfficeTests} onChange={e => setFrontOfficeAccess(p => ({ ...p, allowFrontOfficeTests: e.target.checked }))} />
+              Tests Catalog
+            </label>
+            <input type="date" title="Optional expiry date for Tests access" value={frontOfficeAccess.testsExpiresAt ? frontOfficeAccess.testsExpiresAt.slice(0, 10) : ''} onChange={e => setFrontOfficeAccess(p => ({ ...p, testsExpiresAt: e.target.value }))} style={{ fontSize: '0.73rem', padding: '0.2rem 0.35rem', borderRadius: '6px', border: '1px solid #CBD5E1' }} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.45rem 0.7rem', borderRadius: '10px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: '800', cursor: 'pointer' }}>
+              <input type="checkbox" checked={frontOfficeAccess.allowFrontOfficeLabs} onChange={e => setFrontOfficeAccess(p => ({ ...p, allowFrontOfficeLabs: e.target.checked }))} />
+              Labs Access
+            </label>
+            <input type="date" title="Optional expiry date for Labs access" value={frontOfficeAccess.labsExpiresAt ? frontOfficeAccess.labsExpiresAt.slice(0, 10) : ''} onChange={e => setFrontOfficeAccess(p => ({ ...p, labsExpiresAt: e.target.value }))} style={{ fontSize: '0.73rem', padding: '0.2rem 0.35rem', borderRadius: '6px', border: '1px solid #CBD5E1' }} />
+          </div>
+          <button
+            onClick={handleSaveFrontOfficeAccess}
+            disabled={savingAccess}
+            style={{ padding: '0.5rem 0.95rem', borderRadius: '9px', border: 'none', backgroundColor: '#006B70', color: '#FFF', fontWeight: '800', fontSize: '0.78rem', cursor: 'pointer' }}
+          >
+            {savingAccess ? 'Saving...' : 'Save Access'}
           </button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { dbStore, saveDbStore } = require('../models/dataStore');
+const auditStore = require('../models/auditStore');
 const {
     VALID_ROLES,
     normalizeEmail,
@@ -358,6 +359,66 @@ router.post('/settings/onboarding-fee', (req, res) => {
         success: true, 
         onboardingFee: dbStore.settings.freelancerOnboardingFee, 
         message: 'Freelancer onboarding fee updated successfully.' 
+    });
+});
+
+// FRONT OFFICE ASSISTANT TEMPORARY ACCESS CONTROLS (Tests & Labs Limited-Time Toggle)
+function computeStaffAccessConfig() {
+    const cfg = (dbStore.settings && dbStore.settings.frontOfficeAccess) || {
+        allowFrontOfficeTests: true,
+        testsExpiresAt: '',
+        allowFrontOfficeLabs: true,
+        labsExpiresAt: ''
+    };
+    const now = Date.now();
+    const testsExpired = cfg.testsExpiresAt && !Number.isNaN(Date.parse(cfg.testsExpiresAt)) && Date.parse(cfg.testsExpiresAt) < now;
+    const labsExpired = cfg.labsExpiresAt && !Number.isNaN(Date.parse(cfg.labsExpiresAt)) && Date.parse(cfg.labsExpiresAt) < now;
+    return {
+        allowFrontOfficeTests: Boolean(cfg.allowFrontOfficeTests),
+        testsExpiresAt: cfg.testsExpiresAt || '',
+        testsAllowedNow: Boolean(cfg.allowFrontOfficeTests) && !testsExpired,
+        allowFrontOfficeLabs: Boolean(cfg.allowFrontOfficeLabs),
+        labsExpiresAt: cfg.labsExpiresAt || '',
+        labsAllowedNow: Boolean(cfg.allowFrontOfficeLabs) && !labsExpired,
+        updatedAt: cfg.updatedAt || null
+    };
+}
+
+router.get('/settings/staff-access', (req, res) => {
+    res.json({ success: true, access: computeStaffAccessConfig() });
+});
+
+router.put('/settings/staff-access', (req, res) => {
+    const { allowFrontOfficeTests, testsExpiresAt, allowFrontOfficeLabs, labsExpiresAt, actor = 'Super Admin' } = req.body || {};
+    if (!dbStore.settings) dbStore.settings = {};
+    const prev = (dbStore.settings.frontOfficeAccess) || {
+        allowFrontOfficeTests: true,
+        testsExpiresAt: '',
+        allowFrontOfficeLabs: true,
+        labsExpiresAt: ''
+    };
+    dbStore.settings.frontOfficeAccess = {
+        allowFrontOfficeTests: allowFrontOfficeTests !== undefined ? Boolean(allowFrontOfficeTests) : prev.allowFrontOfficeTests,
+        testsExpiresAt: testsExpiresAt !== undefined ? String(testsExpiresAt || '').trim() : prev.testsExpiresAt,
+        allowFrontOfficeLabs: allowFrontOfficeLabs !== undefined ? Boolean(allowFrontOfficeLabs) : prev.allowFrontOfficeLabs,
+        labsExpiresAt: labsExpiresAt !== undefined ? String(labsExpiresAt || '').trim() : prev.labsExpiresAt,
+        updatedAt: new Date().toISOString()
+    };
+
+    auditStore.logAuditAction({
+        user: actor,
+        role: 'ADMIN',
+        module: 'STAFF_ACCESS_CONTROL',
+        action: 'UPDATE_FRONT_OFFICE_ACCESS',
+        entityCode: 'FRONT_OFFICE_ASSISTANT',
+        details: `Tests=${dbStore.settings.frontOfficeAccess.allowFrontOfficeTests} (exp: ${dbStore.settings.frontOfficeAccess.testsExpiresAt || 'none'}), Labs=${dbStore.settings.frontOfficeAccess.allowFrontOfficeLabs} (exp: ${dbStore.settings.frontOfficeAccess.labsExpiresAt || 'none'})`
+    });
+
+    saveDbStore();
+    res.json({
+        success: true,
+        access: computeStaffAccessConfig(),
+        message: 'Front Office Assistant temporary access settings updated.'
     });
 });
 
@@ -1139,7 +1200,6 @@ router.delete('/extra-usages/:id', (req, res) => {
 // ==========================================
 // AUDIT TRAILS & DATABASE BACKUPS
 // ==========================================
-const auditStore = require('../models/auditStore');
 
 router.get('/audit-logs', (req, res) => {
     try {
